@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@common/utils/asyncHandler";
 import { sendSuccess, paginationMeta } from "@common/utils/apiResponse";
 import { getPageParams } from "@common/utils/pagination";
-import { UnauthorizedError } from "@common/errors/AppError";
+import { NotFoundError, UnauthorizedError } from "@common/errors/AppError";
 import { appointmentsService, serializeAppointmentDateFields } from "./appointments.service";
 
 async function serializeAppointment<T extends { id: string }>(appointment: T) {
@@ -83,6 +83,7 @@ export const appointmentsController = {
   callNext: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
     const appt = await appointmentsService.callNext(req.user, req.params.doctorId, req);
+    if (!appt) throw new NotFoundError("No patients waiting in queue for this doctor");
     sendSuccess(res, 200, { data: await serializeAppointment(appt), message: "Next patient called" });
   }),
 

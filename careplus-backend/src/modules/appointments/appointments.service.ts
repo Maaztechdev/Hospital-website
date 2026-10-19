@@ -517,12 +517,59 @@ export const appointmentsService = {
 
   async callNext(actor: AccessTokenPayload, doctorId: string, req?: Request) {
     await assertDoctorOwns(actor, doctorId);
-    const next = await prisma.appointment.findFirst({
-      where: { doctorId, status: "CONFIRMED" },
-      orderBy: [{ priority: "desc" }, { tokenNumber: "asc" }],
+
+    const result = await prisma.$transaction(async (tx) => {
+      const lockedDoctor = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM doctors WHERE id = ${doctorId} FOR UPDATE
+      `;
+      if (lockedDoctor.length === 0) throw new NotFoundError("Doctor not found");
+
+      const current = await tx.appointment.findFirst({
+        where: {
+          doctorId,
+          status: { in: ["WAITING", "IN_CONSULTATION"] },
+        },
+        select: { id: true, tokenNumber: true, status: true },
+      });
+      if (current) {
+        throw new ConflictError(
+          `Doctor already has a patient called or in consultation (token #${current.tokenNumber}). Resume the current consultation before calling another patient.`
+        );
+      }
+
+      const next = await tx.appointment.findFirst({
+        where: {
+          doctorId,
+          status: "CONFIRMED",
+        },
+        orderBy: [{ priority: "desc" }, { tokenNumber: "asc" }],
+      });
+      if (!next) return null;
+
+      assertAppointmentActionAllowed(next.status, "CALL_NEXT");
+      assertTransition(next.status, "WAITING");
+
+      const updated = await tx.appointment.update({
+        where: { id: next.id },
+        data: { status: "WAITING", waitingSince: new Date() },
+      });
+      return { previous: next, appointment: updated };
     });
-    if (!next) throw new NotFoundError("No patients waiting in queue for this doctor");
-    return this.transitionStatus(actor, next.id, "WAITING", {}, req, "CALL_NEXT");
+
+    if (!result) return null;
+
+    await writeAuditLog({
+      userId: actor.sub,
+      action: "STATUS_CHANGE",
+      module: "appointments",
+      entityType: "Appointment",
+      entityId: result.appointment.id,
+      oldValues: { status: result.previous.status },
+      newValues: { status: "WAITING" },
+      req,
+    });
+
+    return result.appointment;
   },
 
   async requeue(actor: AccessTokenPayload, id: string, req?: Request) {
