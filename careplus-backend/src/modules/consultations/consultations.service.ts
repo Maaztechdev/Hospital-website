@@ -1,11 +1,76 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, Consultation } from "@prisma/client";
 import { Request } from "express";
 import { prisma } from "@config/prisma";
-import { ForbiddenError, NotFoundError, ConflictError } from "@common/errors/AppError";
+import { ForbiddenError, NotFoundError, ConflictError, ValidationError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
 import { getActorDoctorId, assertDoctorOwns } from "@common/utils/recordAuthorization";
+import { assertAppointmentActionAllowed } from "@modules/appointments/appointmentActions";
+import { prescriptionItemsSchema } from "@common/validation/prescription";
+import { getAgeInMonthsFromDateOfBirth, getCriticalVitals, isCriticalVitals, type VitalValues } from "@common/validation/vitals";
+import type { ConsultationVitalsInput } from "./consultations.validators";
+
+type ConsultationVitalsColumns = Pick<
+  Consultation,
+  | "bpSystolic"
+  | "bpDiastolic"
+  | "temperature"
+  | "temperatureUnit"
+  | "pulse"
+  | "weight"
+  | "oxygenSaturation"
+  | "respiratoryRate"
+  | "heightCm"
+  | "isCritical"
+  | "criticalConfirmed"
+  | "vitalsEstimated"
+>;
+
+function isCriticalForAge(vitals: VitalValues, age?: number | null, dateOfBirth?: Date | null) {
+  return isCriticalVitals(vitals, age, getAgeInMonthsFromDateOfBirth(dateOfBirth));
+}
+
+function criticalDetailsForAge(vitals: VitalValues, age?: number | null, dateOfBirth?: Date | null) {
+  return getCriticalVitals(vitals, age, getAgeInMonthsFromDateOfBirth(dateOfBirth));
+}
+
+function vitalsColumns(vitals: ConsultationVitalsInput | undefined, age?: number | null, dateOfBirth?: Date | null): Partial<ConsultationVitalsColumns> {
+  if (!vitals) return {};
+  const critical = isCriticalForAge(vitals, age, dateOfBirth);
+  if (critical && !vitals.critical_confirmed) {
+    const names = criticalDetailsForAge(vitals, age, dateOfBirth).map((item) => `${item.label} ${item.value}${item.unit}`);
+    throw new ValidationError(`Confirm critical vital values before saving: ${names.join(", ")}.`);
+  }
+  return {
+    bpSystolic: vitals.bp_systolic ?? null,
+    bpDiastolic: vitals.bp_diastolic ?? null,
+    temperature: vitals.temperature ?? null,
+    temperatureUnit: vitals.temperature === undefined ? null : vitals.temperature_unit ?? "F",
+    pulse: vitals.pulse ?? null,
+    weight: vitals.weight ?? null,
+    oxygenSaturation: vitals.oxygen_saturation ?? null,
+    respiratoryRate: vitals.respiratory_rate ?? null,
+    heightCm: vitals.height_cm ?? null,
+    isCritical: critical,
+    criticalConfirmed: critical && Boolean(vitals.critical_confirmed),
+    vitalsEstimated: Boolean(vitals.estimated),
+  };
+}
+
+function consultationVitalValues(consultation: Consultation) {
+  return {
+    bp_systolic: consultation.bpSystolic,
+    bp_diastolic: consultation.bpDiastolic,
+    temperature: consultation.temperature,
+    temperature_unit: consultation.temperatureUnit === "C" ? "C" as const : "F" as const,
+    pulse: consultation.pulse,
+    weight: consultation.weight,
+    oxygen_saturation: consultation.oxygenSaturation,
+    respiratory_rate: consultation.respiratoryRate,
+    height_cm: consultation.heightCm,
+  };
+}
 
 export const consultationsService = {
   async start(actor: AccessTokenPayload, input: { patientId: string }, req?: Request) {
@@ -84,8 +149,21 @@ export const consultationsService = {
     return consultation;
   },
 
-  async create(actor: AccessTokenPayload, input: { appointmentId: string; chiefComplaint?: string; vitals?: unknown; diagnosis?: string; findings?: string; clinicalNotes?: string; followUpDate?: string; referral?: string }, req?: Request) {
-    const appointment = await prisma.appointment.findUnique({ where: { id: input.appointmentId }, include: { doctor: true } });
+  async create(actor: AccessTokenPayload, input: {
+    appointmentId: string;
+    chiefComplaint?: string;
+    vitals?: ConsultationVitalsInput;
+    diagnosis?: string;
+    diagnosisCode?: string;
+    findings?: string;
+    clinicalNotes?: string;
+    followUpDate?: string;
+    referral?: string;
+  }, req?: Request) {
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: input.appointmentId },
+      include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } },
+    });
     if (!appointment) throw new NotFoundError("Appointment not found");
     await assertDoctorOwns(actor, appointment.doctorId);
 
@@ -98,8 +176,9 @@ export const consultationsService = {
         patientId: appointment.patientId,
         doctorId: appointment.doctorId,
         chiefComplaint: input.chiefComplaint,
-        vitalsJson: input.vitals as Prisma.InputJsonValue,
+        ...vitalsColumns(input.vitals, appointment.patient.age, appointment.patient.dateOfBirth),
         diagnosis: input.diagnosis,
+        diagnosisCode: input.diagnosisCode,
         findings: input.findings,
         clinicalNotes: input.clinicalNotes,
         followUpDate: input.followUpDate ? new Date(input.followUpDate) : undefined,
@@ -112,8 +191,17 @@ export const consultationsService = {
   },
 
   /** Only the assigned doctor or an admin may edit a DRAFT consultation. */
-  async update(actor: AccessTokenPayload, id: string, input: Record<string, unknown>, req?: Request) {
-    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true } });
+  async update(actor: AccessTokenPayload, id: string, input: {
+    chiefComplaint?: string;
+    vitals?: ConsultationVitalsInput;
+    diagnosis?: string;
+    diagnosisCode?: string;
+    findings?: string;
+    clinicalNotes?: string;
+    followUpDate?: string;
+    referral?: string;
+  }, req?: Request) {
+    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } } });
     if (!existing) throw new NotFoundError("Consultation not found");
 
     if (existing.prescriptionStatus === "SIGNED" || existing.prescriptionStatus === "COMPLETED") {
@@ -123,12 +211,16 @@ export const consultationsService = {
       throw new ForbiddenError("Only the assigned doctor or an admin may edit this consultation");
     }
 
-    const data: Prisma.ConsultationUpdateInput = { ...input } as never;
-    if (input.followUpDate) data.followUpDate = new Date(input.followUpDate as string);
-    if (input.vitals) {
-      data.vitalsJson = input.vitals as Prisma.InputJsonValue;
-      delete (data as Record<string, unknown>).vitals;
-    }
+    const data: Prisma.ConsultationUpdateInput = {
+      chiefComplaint: input.chiefComplaint,
+      diagnosis: input.diagnosis,
+      diagnosisCode: input.diagnosisCode,
+      findings: input.findings,
+      clinicalNotes: input.clinicalNotes,
+      followUpDate: input.followUpDate ? new Date(input.followUpDate) : undefined,
+      referral: input.referral,
+      ...vitalsColumns(input.vitals, existing.patient.age, existing.patient.dateOfBirth),
+    };
 
     const updated = await prisma.consultation.update({ where: { id }, data });
     await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "consultations", entityType: "Consultation", entityId: id, oldValues: existing, newValues: updated, req });
@@ -137,16 +229,21 @@ export const consultationsService = {
 
   /** Signing locks the consultation (prescriptionStatus -> SIGNED) at the service layer. */
   async sign(actor: AccessTokenPayload, id: string, req?: Request) {
-    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true } });
+    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } } });
     if (!existing) throw new NotFoundError("Consultation not found");
     if (existing.prescriptionStatus !== "DRAFT") throw new ConflictError("Only DRAFT consultations can be signed");
     if (actor.role !== "ADMIN" && existing.doctor.userId !== actor.sub) {
       throw new ForbiddenError("Only the assigned doctor may sign this consultation");
     }
+    const critical = isCriticalForAge(consultationVitalValues(existing), existing.patient.age, existing.patient.dateOfBirth);
+    if (critical && !existing.criticalConfirmed) {
+      const names = criticalDetailsForAge(consultationVitalValues(existing), existing.patient.age, existing.patient.dateOfBirth).map((item) => `${item.label} ${item.value}${item.unit}`);
+      throw new ValidationError(`Confirm critical vital values before signing: ${names.join(", ")}.`);
+    }
 
     const updated = await prisma.consultation.update({
       where: { id },
-      data: { prescriptionStatus: "SIGNED", signedAt: new Date() },
+      data: { prescriptionStatus: "SIGNED", signedAt: new Date(), isCritical: critical },
     });
 
     await writeAuditLog({ userId: actor.sub, action: "SIGN", module: "consultations", entityType: "Consultation", entityId: id, newValues: { prescriptionStatus: "SIGNED" }, req });
@@ -154,22 +251,45 @@ export const consultationsService = {
   },
 
   async complete(actor: AccessTokenPayload, id: string, req?: Request) {
-    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true } });
+    const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } } });
     if (!existing) throw new NotFoundError("Consultation not found");
     if (existing.prescriptionStatus !== "SIGNED") throw new ConflictError("Only signed consultations can be completed");
     if (actor.role !== "ADMIN" && existing.doctor.userId !== actor.sub) {
       throw new ForbiddenError("Only the assigned doctor may complete this consultation");
     }
+    const critical = isCriticalForAge(consultationVitalValues(existing), existing.patient.age, existing.patient.dateOfBirth);
+    if (critical && !existing.criticalConfirmed) {
+      throw new ValidationError("Confirm critical vital values before completing this consultation.");
+    }
+    const prescription = await prisma.prescription.findFirst({
+      where: { consultationId: id, deletedAt: null },
+      include: { items: true },
+    });
+    if (!prescription || prescription.status !== "SIGNED") {
+      throw new ConflictError("A signed prescription with complete medicine details is required before completing this consultation");
+    }
+    const itemValidation = prescriptionItemsSchema.safeParse(prescription.items);
+    if (!itemValidation.success) {
+      const issue = itemValidation.error.issues[0];
+      const rowIndex = typeof issue.path[0] === "number" ? issue.path[0] + 1 : null;
+      throw new ConflictError(rowIndex ? `Medicine ${rowIndex}: ${issue.message}` : issue.message);
+    }
 
+    assertAppointmentActionAllowed("IN_CONSULTATION", "COMPLETE");
     const updated = await prisma.$transaction(async (tx) => {
+      const changed = await tx.appointment.updateMany({
+        where: { id: existing.appointmentId, status: "IN_CONSULTATION" },
+        data: { status: "COMPLETED" },
+      });
+      if (changed.count !== 1) throw new ConflictError("Appointment must be in consultation before completion");
       const consultation = await tx.consultation.update({
         where: { id },
         data: {
           prescriptionStatus: "COMPLETED",
           completedAt: existing.completedAt ?? new Date(),
+          isCritical: critical,
         },
       });
-      await tx.appointment.update({ where: { id: existing.appointmentId }, data: { status: "COMPLETED" } });
       return consultation;
     });
 
