@@ -169,7 +169,7 @@ router.get("/analytics/reports", requireRole([...viewRoles]), validate({ query: 
 router.get("/templates", requireRole([...viewRoles]), controller.listTemplates);
 router.get("/templates/:id", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.getTemplate);
 router.put("/templates/:id", requireRole(["ADMIN"]), validate({ params: idParamSchema, body: updateUltrasoundTemplateSchema }), controller.updateTemplate);
-router.get("/queue", requireRole([...viewRoles]), controller.listQueue);
+router.get("/queue", requireRole(["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"]), controller.listQueue);
 router.get("/reports/:id", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.getReport);
 router.put("/reports/:id", requireRole(["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"]), validate({ params: idParamSchema }), controller.saveReport);
 router.post("/orders", requireRole(["ADMIN", "DOCTOR"]), controller.createOrder);
