@@ -23,12 +23,13 @@ const envSchema = z.object({
   BACKUP_DIR: z.string().default("./backups"),
   UPLOAD_DIR: z.string().default("./uploads"),
   EXPOSE_DEV_RESET_TOKEN: z.coerce.boolean().default(false),
-  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 
   BCRYPT_SALT_ROUNDS: z.coerce.number().default(12),
   LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().default(10),
   LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().default(100),
+  LOGIN_ACCOUNT_FAIL_MAX: z.coerce.number().default(20),
   ACCOUNT_LOCKOUT_MAX_ATTEMPTS: z.coerce.number().default(5),
   ACCOUNT_LOCKOUT_WINDOW_SECONDS: z.coerce.number().default(900),
 
