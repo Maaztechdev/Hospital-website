@@ -129,10 +129,10 @@ async function main() {
       const tokenNumber = await generateNextAppointmentToken(tx, doctor1.id, seededAppointmentDate);
       await tx.$executeRaw`
         INSERT INTO appointments (
-          patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
+          id, patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
           appointment_type, status, priority, source, created_by, created_at, updated_at
         ) VALUES (
-          ${demoPatient.id}, ${doctor1.id}, ${departments[0].id}, ${seededAppointmentDate}::date,
+          gen_random_uuid()::text, ${demoPatient.id}, ${doctor1.id}, ${departments[0].id}, ${seededAppointmentDate}::date,
           '09:00'::time, ${tokenNumber}, 'CONSULTATION'::"AppointmentType", 'CONFIRMED'::"AppointmentStatus",
           'ROUTINE'::"Priority", 'WALK_IN'::"AppointmentSource", ${receptionist.id}, NOW(), NOW()
         )
