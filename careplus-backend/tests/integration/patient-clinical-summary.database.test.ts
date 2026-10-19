@@ -5,6 +5,7 @@ import { prisma } from "@config/prisma";
 import { redis } from "@config/redis";
 import { signAccessToken } from "../../src/modules/auth/token.utils";
 import { patientsService } from "../../src/modules/patients/patients.service";
+import { generateLabOrderNumber } from "../../src/common/utils/sequenceGenerators";
 
 describe("Patient clinical summary", () => {
   afterAll(() => {
@@ -133,6 +134,7 @@ describe("Patient clinical summary", () => {
       }
       const labOrder = await prisma.labOrder.create({
         data: {
+          orderNumber: await generateLabOrderNumber(prisma),
           patientId: patient.id,
           doctorId: doctor.id,
           testId: test.id,
