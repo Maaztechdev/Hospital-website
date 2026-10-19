@@ -27,6 +27,10 @@ interface CreatePatientInput {
   force?: boolean;
 }
 
+export function canExposePatientBalance(role: string): boolean {
+  return role !== "LAB_TECHNICIAN";
+}
+
 export const patientsService = {
   async list(actor: AccessTokenPayload, params: PageParams & { search?: string }) {
     const where: Prisma.PatientWhereInput = {
@@ -39,6 +43,7 @@ export const patientsService = {
               { lastName: { contains: params.search, mode: "insensitive" } },
               { phone: { contains: params.search } },
               { mrNumber: { contains: params.search, mode: "insensitive" } },
+              { cnic: { contains: params.search } },
             ],
           }
         : {}),
@@ -57,13 +62,32 @@ export const patientsService = {
         skip: params.skip,
         take: params.limit,
         orderBy: { createdAt: "desc" },
-        include: {
-          invoices: { where: { status: { not: "VOID" } }, select: { balanceAmount: true } },
-          ledgerEntries: { select: { amount: true } },
-        },
       }),
       prisma.patient.count({ where }),
     ]);
+
+    const includeBalances = canExposePatientBalance(actor.role);
+    const [invoices, ledgerEntries] = !includeBalances || items.length === 0
+      ? [[], []]
+      : await Promise.all([
+          prisma.invoice.findMany({
+            where: { patientId: { in: items.map((patient) => patient.id) }, status: { not: "VOID" } },
+            select: { patientId: true, balanceAmount: true },
+          }),
+          prisma.patientLedgerEntry.findMany({
+            where: { patientId: { in: items.map((patient) => patient.id) } },
+            select: { patientId: true, amount: true },
+          }),
+        ]);
+    const balancesByPatient = new Map<string, number>();
+    for (const invoice of invoices) {
+      if (!invoice.patientId) continue;
+      balancesByPatient.set(invoice.patientId, (balancesByPatient.get(invoice.patientId) ?? 0) + Number(invoice.balanceAmount));
+    }
+    for (const entry of ledgerEntries) {
+      if (!entry.patientId) continue;
+      balancesByPatient.set(entry.patientId, (balancesByPatient.get(entry.patientId) ?? 0) - Number(entry.amount));
+    }
 
     const lastVisitRows = items.length > 0
       ? await prisma.$queryRaw<Array<{ patientId: string; lastVisit: string | null }>>`
@@ -82,11 +106,14 @@ export const patientsService = {
     const lastVisitByPatient = new Map(lastVisitRows.map((row) => [row.patientId, row.lastVisit]));
 
     return {
-      items: items.map(({ invoices, ledgerEntries, ...patient }) => {
+      items: items.map((patient) => {
         const lastVisit = lastVisitByPatient.get(patient.id) ?? null;
-        const balance = invoices.reduce((total, invoice) => total + Number(invoice.balanceAmount), 0) -
-          ledgerEntries.reduce((total, entry) => total + Number(entry.amount), 0);
-        return { ...patient, age: Math.max(0, patient.age ?? 0), lastVisit, balance };
+        return {
+          ...patient,
+          age: Math.max(0, patient.age ?? 0),
+          lastVisit,
+          ...(includeBalances ? { balance: balancesByPatient.get(patient.id) ?? 0 } : {}),
+        };
       }),
       total,
     };
