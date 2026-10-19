@@ -238,10 +238,21 @@ export const billingService = {
 
   /** Void reverses all payments logically (invoice + payments marked, balance not owed). No hard delete. */
   async voidInvoice(actor: AccessTokenPayload, id: string, reason: string, req?: Request) {
-    const invoice = await prisma.invoice.findUnique({ where: { id }, include: { payments: true, items: true, labOrders: { select: { id: true } } } });
+    const invoice = await prisma.invoice.findUnique({
+      where: { id },
+      include: {
+        payments: true,
+        items: true,
+        labOrders: { select: { id: true } },
+        pharmacySale: { select: { id: true } },
+      },
+    });
     if (!invoice) throw new NotFoundError("Invoice not found");
     if (invoice.patientId) await assertPatientAccess(actor, invoice.patientId);
     if (invoice.status === "VOID") throw new ConflictError("Invoice already void");
+    if (invoice.pharmacySale || invoice.items.some((item) => item.itemType === "MEDICINE")) {
+      throw new ConflictError("Pharmacy invoices must be voided through the pharmacy sale workflow.");
+    }
     const isLabInvoice = Boolean(invoice.labPackageId || invoice.labOrders.length || invoice.items.some((item) => item.itemType === "LAB"));
     if (!canVoidLabInvoice(actor.role, isLabInvoice)) {
       throw new ForbiddenError("Only an Admin may approve cancellation of a Lab invoice.");
