@@ -58,7 +58,7 @@ enum AppointmentStatus {
   CONFIRMED
   WAITING
   IN_CONSULTATION
-  DONE
+  COMPLETED
   CANCELLED
   NO_SHOW
   EXPIRED
@@ -83,11 +83,40 @@ enum Priority {
   STAT
 }
 
+enum SurgeryPriority {
+  ELECTIVE
+  URGENT
+  EMERGENCY
+}
+
 enum PrescriptionStatus {
   DRAFT
   SIGNED
   COMPLETED
   VOID
+  DISPENSED
+}
+
+enum DepositStatus {
+  PENDING
+  PAID
+}
+
+enum MedicineUnitType {
+  TABLET
+  CAPSULE
+  SYRUP
+  INJECTION
+  STRIP
+}
+
+enum PharmacySaleAdjustmentType {
+  VOID
+  RETURN
+}
+
+enum PatientLedgerEntryType {
+  ADVANCE_DEPOSIT
 }
 
 enum LabOrderStatus {
@@ -153,6 +182,7 @@ enum StockMovementType {
   RETURN
   EXPIRED
   DAMAGED
+  VOID
 }
 
 enum LabInventoryMovementType {
@@ -244,6 +274,8 @@ enum AdmissionType {
   EMERGENCY
   PLANNED
   REFERRAL
+  TRANSFER
+  DAY_CARE
 }
 
 enum ShiftType {
@@ -265,6 +297,7 @@ enum OTStatus {
   RECOVERY
   COMPLETED
   CANCELLED
+  POSTPONED
 }
 
 enum NotificationType {
@@ -279,6 +312,8 @@ enum NotificationType {
   DISCHARGE_REMINDER
   SURGERY_STARTING_SOON
   OT_CHECKLIST_INCOMPLETE
+  OT_STATUS_CHANGED
+  PHARMACY_LOSS_ALERT
   ULTRASOUND_ASSIGNED
   ULTRASOUND_REPORT_READY
 }
@@ -300,6 +335,7 @@ enum AuditAction {
   LOGIN_FAILED
   BACKUP
   RESTORE
+  VIEW
   ULTRASOUND_ORDER_CREATED
   ULTRASOUND_ORDER_SCHEDULED
   ULTRASOUND_ORDER_ASSIGNED
@@ -376,6 +412,12 @@ model User {
   pharmacyLedgerEntries      PharmacyLedgerEntry[] @relation("PharmacyLedgerEntryCreator")
   labLedgerEntries            LabLedgerEntry[] @relation("LabLedgerEntryCreator")
   labLedgerAccounts           LabLedgerAccount[] @relation("LabLedgerAccountCreator")
+  discountAuditsCashier      DiscountAudit[]      @relation("DiscountAuditCashier")
+  discountAuditsApproved     DiscountAudit[]      @relation("DiscountAuditApprovingAdmin")
+  createdPatientLedgerEntries PatientLedgerEntry[]
+  wardRounds                 WardRound[]
+  consultationAddenda        ConsultationAddendum[]
+  pharmacySaleAdjustments    PharmacySaleAdjustment[]
 
   @@index([email])
   @@index([phone])
@@ -389,6 +431,8 @@ model StaffProfile {
   qualification      String?
   specialization     String?
   registrationNumber String?  @map("registration_number")
+  pmdcRegistrationNo String?  @map("pmdc_registration_no")
+  phcRegistrationNo  String?  @map("phc_registration_no")
   signatureUrl       String?  @map("signature_url")
   stampUrl           String?  @map("stamp_url")
   consultationFee    Decimal? @map("consultation_fee") @db.Decimal(12, 2)
@@ -433,42 +477,46 @@ model AuthAttempt {
 // ──────────────────────────────────────────────────────────────
 
 model Patient {
-  id                    String      @id @default(uuid())
-  mrNumber              String      @unique @map("mr_number")
-  firstName             String      @map("first_name")
-  lastName              String      @map("last_name")
-  age                   Int?
+  id                         String      @id @default(uuid())
+  mrNumber                   String      @unique @map("mr_number")
+  firstName                  String      @map("first_name")
+  lastName                   String      @map("last_name")
+  age                        Int?
   /// Deprecated: legacy DOB kept temporarily for migration backfill; prefer age.
-  dateOfBirth           DateTime?   @map("date_of_birth") @db.Date
-  gender                Gender
-  phone                 String
-  email                 String?
-  address               String?
-  cnic                  String?
-  bloodGroup            BloodGroup? @map("blood_group")
-  allergies             String[]    @default([])
-  emergencyContactName  String?     @map("emergency_contact_name")
-  emergencyContactPhone String?     @map("emergency_contact_phone")
-  notes                 String?
-  isTest                Boolean     @default(false) @map("is_test")
-  mergedIntoPatientId   String?     @map("merged_into_patient_id")
-  createdBy             String      @map("created_by")
-  createdAt             DateTime    @default(now()) @map("created_at")
-  updatedAt             DateTime    @updatedAt @map("updated_at")
-  deletedAt             DateTime?   @map("deleted_at")
+  dateOfBirth                DateTime?   @map("date_of_birth") @db.Date
+  gender                     Gender
+  phone                      String
+  email                      String?
+  address                    String?
+  cnic                       String?
+  bloodGroup                 BloodGroup? @map("blood_group")
+  allergies                  String[]    @default([])
+  allergiesReviewed          Boolean     @default(false) @map("allergies_reviewed")
+  chronicConditions          String[]    @default([]) @map("chronic_conditions")
+  chronicConditionsReviewed  Boolean     @default(false) @map("chronic_conditions_reviewed")
+  emergencyContactName       String?     @map("emergency_contact_name")
+  emergencyContactPhone      String?     @map("emergency_contact_phone")
+  notes                      String?
+  isTest                     Boolean     @default(false) @map("is_test")
+  mergedIntoPatientId        String?     @map("merged_into_patient_id")
+  createdBy                  String      @map("created_by")
+  createdAt                  DateTime    @default(now()) @map("created_at")
+  updatedAt                  DateTime    @updatedAt @map("updated_at")
+  deletedAt                  DateTime?   @map("deleted_at")
 
-  creator           User               @relation("PatientCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
-  appointments      Appointment[]
-  consultations     Consultation[]
-  prescriptions     Prescription[]
-  labOrders         LabOrder[]
-  labLedgerAccounts LabLedgerAccount[]
+  creator               User                   @relation("PatientCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  appointments          Appointment[]
+  consultations         Consultation[]
+  prescriptions         Prescription[]
+  labOrders             LabOrder[]
+  labLedgerAccounts     LabLedgerAccount[]
   pharmacyLedgerAccount PharmacyLedgerAccount?
-  ultrasoundOrders  UltrasoundOrder[]  @relation("UltrasoundPatient")
-  ultrasoundReports UltrasoundReport[]
-  invoices          Invoice[]
-  admissions        Admission[]
-  surgeries         Surgery[]
+  ultrasoundOrders      UltrasoundOrder[]      @relation("UltrasoundPatient")
+  ultrasoundReports     UltrasoundReport[]
+  invoices              Invoice[]
+  admissions            Admission[]
+  surgeries             Surgery[]
+  ledgerEntries         PatientLedgerEntry[]
 
   @@index([phone])
   @@index([mrNumber])
@@ -516,32 +564,34 @@ model Doctor {
   admissions               Admission[]            @relation("AttendingDoctor")
   surgeriesAsSurgeon       Surgery[]              @relation("Surgeon")
   surgeriesAsAnesthetist   Surgery[]              @relation("Anesthetist")
+  surgeriesAsAssistant     Surgery[]              @relation("AssistantSurgeon")
   prescriptionPadConfig    PrescriptionPadConfig?
+  prescriptionTemplates    PrescriptionTemplate[]
 
   @@map("doctors")
 }
 
 model Appointment {
-  id              String                 @id @default(uuid())
-  patientId       String                 @map("patient_id")
-  doctorId        String                 @map("doctor_id")
-  departmentId    String?                @map("department_id")
-  appointmentDate DateTime               @map("appointment_date") @db.Date
-  timeSlot        Unsupported("TIME(0)") @map("time_slot")
-  tokenNumber     Int                    @map("token_number")
-  appointmentType AppointmentType        @map("appointment_type")
-  status          AppointmentStatus      @default(PENDING_APPROVAL)
-  priority        Priority               @default(ROUTINE)
-  source          AppointmentSource      @default(WALK_IN)
+  id              String            @id @default(uuid())
+  patientId       String            @map("patient_id")
+  doctorId        String            @map("doctor_id")
+  departmentId    String?           @map("department_id")
+  appointmentDate DateTime          @map("appointment_date") @db.Date
+  timeSlot        DateTime          @map("time_slot") @db.Time(0)
+  tokenNumber     Int               @map("token_number")
+  appointmentType AppointmentType   @map("appointment_type")
+  status          AppointmentStatus @default(PENDING_APPROVAL)
+  priority        Priority          @default(ROUTINE)
+  source          AppointmentSource @default(WALK_IN)
   reason          String?
-  rejectionReason String?                @map("rejection_reason")
+  rejectionReason String?           @map("rejection_reason")
   notes           String?
-  isTest          Boolean                @default(false) @map("is_test")
-  waitingSince    DateTime?              @map("waiting_since")
-  createdBy       String                 @map("created_by")
-  approvedBy      String?                @map("approved_by")
-  createdAt       DateTime               @default(now()) @map("created_at")
-  updatedAt       DateTime               @updatedAt @map("updated_at")
+  isTest          Boolean           @default(false) @map("is_test")
+  waitingSince    DateTime?         @map("waiting_since")
+  createdBy       String            @map("created_by")
+  approvedBy      String?           @map("approved_by")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
 
   patient           Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor            Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
@@ -585,22 +635,50 @@ model Consultation {
   prescriptionStatus PrescriptionStatus @default(DRAFT) @map("prescription_status")
   followUpDate       DateTime?          @map("follow_up_date") @db.Date
   referral           String?
-  startedAt          DateTime?          @map("started_at")
-  completedAt        DateTime?          @map("completed_at")
+  startedAt          DateTime?          @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime?          @map("completed_at") @db.Timestamptz(6)
+  bpSystolic         Int?               @map("bp_systolic")
+  bpDiastolic        Int?               @map("bp_diastolic")
+  temperature        Float?
+  temperatureUnit    String?            @map("temperature_unit")
+  pulse              Int?
+  weight             Float?
+  oxygenSaturation   Int?               @map("oxygen_saturation")
+  respiratoryRate    Int?               @map("respiratory_rate")
+  heightCm           Float?             @map("height_cm")
+  diagnosisCode      String?            @map("diagnosis_code")
+  isCritical         Boolean            @default(false) @map("is_critical")
+  criticalConfirmed  Boolean            @default(false) @map("critical_confirmed")
+  vitalsEstimated    Boolean            @default(false) @map("vitals_estimated")
   signedAt           DateTime?          @map("signed_at")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
-  appointment      Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
-  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor           Doctor            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  appointment      Appointment            @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  patient          Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor           Doctor                 @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   prescriptions    Prescription[]
   labOrders        LabOrder[]
   ultrasoundOrders UltrasoundOrder[]
+  addenda          ConsultationAddendum[]
 
   @@index([patientId])
   @@index([doctorId])
   @@map("consultations")
+}
+
+model ConsultationAddendum {
+  id             String       @id @default(uuid())
+  consultationId String       @map("consultation_id")
+  authorId       String       @map("author_id")
+  note           String
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([consultationId, createdAt])
+  @@map("consultation_addenda")
 }
 
 model Prescription {
@@ -634,15 +712,46 @@ model Prescription {
   deletedAt             DateTime?          @map("deleted_at")
   signIdempotencyKey    String?            @unique @map("sign_idempotency_key")
 
-  consultation Consultation       @relation(fields: [consultationId], references: [id], onDelete: Restrict)
-  patient      Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor       Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  consultation Consultation        @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor       Doctor              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   items        PrescriptionItem[]
+  shares       PrescriptionShare[]
 
   @@index([patientId])
   @@index([doctorId, createdAt])
   @@index([consultationId])
   @@map("prescriptions")
+}
+
+model PrescriptionShare {
+  id             String       @id @default(uuid())
+  prescriptionId String       @map("prescription_id")
+  tokenHash      String       @unique @map("token_hash")
+  filePath       String?      @map("file_path")
+  expiresAt      DateTime     @map("expires_at")
+  createdBy      String       @map("created_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId, expiresAt])
+  @@map("prescription_shares")
+}
+
+model PrescriptionTemplate {
+  id        String   @id @default(uuid())
+  doctorId  String   @map("doctor_id")
+  name      String
+  items     Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, name])
+  @@index([doctorId, updatedAt])
+  @@map("prescription_templates")
 }
 
 model PrescriptionPadConfig {
@@ -672,16 +781,23 @@ model PrescriptionPadConfig {
 }
 
 model PrescriptionItem {
-  id                String  @id @default(uuid())
-  prescriptionId    String  @map("prescription_id")
-  medicineId        String? @map("medicine_id")
-  medicineName      String  @map("medicine_name")
-  dosage            String
-  route             String
-  frequency         String
-  durationDays      Int     @map("duration_days")
-  instructions      String?
-  quantityDispensed Int     @default(0) @map("quantity_dispensed")
+  id                       String  @id @default(uuid())
+  prescriptionId           String  @map("prescription_id")
+  medicineId               String? @map("medicine_id")
+  medicineName             String  @map("medicine_name")
+  dosage                   String
+  route                    String
+  frequency                String
+  durationDays             Int     @map("duration_days")
+  instructions             String?
+  quantityDispensed        Int     @default(0) @map("quantity_dispensed")
+  doseAmount               Float?  @map("dose_amount")
+  doseUnit                 String? @map("dose_unit")
+  frequencyCode            String? @map("frequency_code")
+  durationValue            Int?    @map("duration_value")
+  durationUnit             String? @map("duration_unit")
+  isCatalogItem            Boolean @default(true) @map("is_catalog_item")
+  requiresPharmacistReview Boolean @default(false) @map("requires_pharmacist_review")
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
   medicine     Medicine?    @relation(fields: [medicineId], references: [id], onDelete: SetNull)
@@ -717,6 +833,7 @@ model LabTest {
   inventoryMappings LabTestInventoryMapping[]
   referenceLabSupplier Supplier? @relation("LabTestReferenceLab", fields: [referenceLabSupplierId], references: [id], onDelete: SetNull)
 
+  @@index([referenceLabSupplierId])
   @@map("lab_tests")
 }
 
@@ -1171,6 +1288,9 @@ model Medicine {
   form        String?
   categoryId  String?  @map("category_id")
   isActive    Boolean  @default(true) @map("is_active")
+  barcode     String?  @unique
+  unitType    MedicineUnitType @default(TABLET) @map("unit_type")
+  manufacturer String?
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -1218,6 +1338,7 @@ model MedicineBatch {
   supplier          Supplier?          @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   stockMovements    StockMovement[]
   pharmacySaleItems PharmacySaleItem[]
+  adjustmentItems   PharmacySaleAdjustmentItem[]
 
   @@index([medicineId])
   @@index([expiryDate])
@@ -1232,8 +1353,9 @@ model StockMovement {
   referenceType String?           @map("reference_type")
   referenceId   String?           @map("reference_id")
   reason        String?
-  createdBy     String            @map("created_by")
-  createdAt     DateTime          @default(now()) @map("created_at")
+  createdBy         String            @map("created_by")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  invoiceReference  String?           @map("invoice_reference")
 
   batch MedicineBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
 
@@ -1281,6 +1403,8 @@ model Invoice {
   items        InvoiceItem[]
   payments     Payment[]
   pharmacySale PharmacySale?
+  discountAudit DiscountAudit?
+  pharmacySaleAdjustments PharmacySaleAdjustment[]
   labOrders    LabOrder[]
   labPackage   LabPackage?   @relation(fields: [labPackageId], references: [id], onDelete: SetNull)
   labLedgerEntries LabLedgerEntry[]
@@ -1336,6 +1460,7 @@ model LabLedgerEntry {
 
   @@index([accountId, createdAt])
   @@index([createdAt])
+  @@index([invoiceId])
   @@map("lab_ledger_entries")
 }
 
@@ -1409,8 +1534,9 @@ model PharmacySale {
   createdAt      DateTime      @default(now()) @map("created_at")
 
   invoice Invoice            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  cashier User               @relation(fields: [cashierId], references: [id], onDelete: Restrict)
-  items   PharmacySaleItem[]
+  cashier     User                     @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  items       PharmacySaleItem[]
+  adjustments PharmacySaleAdjustment[]
 
   @@index([createdAt])
   @@map("pharmacy_sales")
@@ -1426,13 +1552,82 @@ model PharmacySaleItem {
   discount   Decimal @default(0) @db.Decimal(12, 2)
   subtotal   Decimal @db.Decimal(12, 2)
 
-  sale     PharmacySale  @relation(fields: [saleId], references: [id], onDelete: Restrict)
-  medicine Medicine      @relation(fields: [medicineId], references: [id], onDelete: Restrict)
-  batch    MedicineBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sale        PharmacySale                 @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  medicine    Medicine                     @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch       MedicineBatch                @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  adjustments PharmacySaleAdjustmentItem[]
 
   @@index([saleId])
   @@index([medicineId])
   @@map("pharmacy_sale_items")
+}
+
+
+model PharmacySecurity {
+  id         String   @id @default("default")
+  pinHash    String   @map("pin_hash")
+  pinAdminId String   @map("pin_admin_id")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("pharmacy_security")
+}
+
+model DiscountAudit {
+  id               String   @id @default(uuid())
+  invoiceId        String   @unique @map("invoice_id")
+  cashierId        String   @map("cashier_id")
+  approvingAdminId String?  @map("approving_admin_id")
+  discountPercent  Decimal  @map("discount_percent") @db.Decimal(7, 4)
+  discountAmount   Decimal  @map("discount_amount") @db.Decimal(12, 2)
+  reason           String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  invoice        Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  cashier        User    @relation("DiscountAuditCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  approvingAdmin User?   @relation("DiscountAuditApprovingAdmin", fields: [approvingAdminId], references: [id], onDelete: Restrict)
+
+  @@index([cashierId, createdAt])
+  @@index([createdAt])
+  @@map("discount_audits")
+}
+
+model PharmacySaleAdjustment {
+  id           String                     @id @default(uuid())
+  saleId       String                     @map("sale_id")
+  invoiceId    String                     @map("invoice_id")
+  createdBy    String                     @map("created_by")
+  type         PharmacySaleAdjustmentType
+  reason       String
+  refundAmount Decimal                    @default(0) @map("refund_amount") @db.Decimal(12, 2)
+  voidKey      String?                    @unique @map("void_key")
+  createdAt    DateTime                   @default(now()) @map("created_at")
+
+  sale    PharmacySale                 @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  invoice Invoice                      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  actor   User                         @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  items   PharmacySaleAdjustmentItem[]
+
+  @@index([createdAt])
+  @@index([invoiceId])
+  @@index([type, createdAt])
+  @@map("pharmacy_sale_adjustments")
+}
+
+model PharmacySaleAdjustmentItem {
+  id              String  @id @default(uuid())
+  adjustmentId    String  @map("adjustment_id")
+  saleItemId      String  @map("sale_item_id")
+  batchId         String  @map("batch_id")
+  quantity        Int
+  returnedToStock Boolean @default(true) @map("returned_to_stock")
+
+  adjustment PharmacySaleAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Restrict)
+  saleItem   PharmacySaleItem       @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+  batch      MedicineBatch          @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@index([adjustmentId])
+  @@index([saleItemId])
+  @@map("pharmacy_sale_adjustment_items")
 }
 
 model Payment {
@@ -1467,7 +1662,7 @@ model Ward {
   amenities Json     @default("[]")
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   rooms Room[]
 
@@ -1513,6 +1708,12 @@ model Admission {
   admissionDate     DateTime        @default(now()) @map("admission_date")
   admissionReason   String          @map("admission_reason")
   depositAmount     Decimal         @default(0) @map("deposit_amount") @db.Decimal(12, 2)
+  dailyRate         Decimal?        @map("daily_rate") @db.Decimal(10, 2)
+  depositStatus     DepositStatus   @default(PENDING) @map("deposit_status")
+  admissionNotes    String?         @map("admission_notes")
+  dischargeDetails  Json?           @map("discharge_details")
+  readyForDischarge Boolean         @default(false) @map("ready_for_discharge")
+  readyForDischargeAt DateTime?     @map("ready_for_discharge_at")
   status            AdmissionStatus @default(ACTIVE)
   dischargeDate     DateTime?       @map("discharge_date")
   dischargeSummary  String?         @map("discharge_summary")
@@ -1521,16 +1722,60 @@ model Admission {
   createdAt         DateTime        @default(now()) @map("created_at")
   updatedAt         DateTime        @updatedAt @map("updated_at")
 
-  patient         Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  bed             Bed             @relation(fields: [bedId], references: [id], onDelete: Restrict)
-  attendingDoctor Doctor          @relation("AttendingDoctor", fields: [attendingDoctorId], references: [id], onDelete: Restrict)
+  patient         Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  bed             Bed                  @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  attendingDoctor Doctor               @relation("AttendingDoctor", fields: [attendingDoctorId], references: [id], onDelete: Restrict)
   transfers       BedTransfer[]
   vitalsHistory   PatientVitals[]
   nursingTasks    NursingTask[]
+  ledgerEntries   PatientLedgerEntry[]
+  wardRounds      WardRound[]
 
   @@index([patientId])
   @@index([status])
   @@map("admissions")
+}
+
+
+model PatientLedgerEntry {
+  id            String                 @id @default(uuid())
+  patientId     String                 @map("patient_id")
+  admissionId   String                 @map("admission_id")
+  type          PatientLedgerEntryType
+  amount        Decimal                @db.Decimal(12, 2)
+  paymentMethod PaymentMethod          @map("payment_method")
+  notes         String?
+  createdBy     String                 @map("created_by")
+  createdAt     DateTime               @default(now()) @map("created_at")
+
+  admission Admission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+  creator   User      @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([admissionId])
+  @@index([patientId, createdAt])
+  @@map("patient_ledger_entries")
+}
+
+model WardRound {
+  id             String    @id @default(uuid())
+  admissionId    String    @map("admission_id")
+  doctorId       String    @map("doctor_id")
+  roundAt        DateTime  @default(now()) @map("round_at")
+  subjective     String?
+  findings       String?
+  assessment     String?
+  plan           String?
+  vitalsSnapshot Json?     @map("vitals_snapshot")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  signedAt       DateTime? @map("signed_at")
+
+  admission Admission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+  doctor    User      @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@index([admissionId, roundAt])
+  @@index([doctorId, roundAt])
+  @@map("ward_rounds")
 }
 
 model BedTransfer {
@@ -1619,33 +1864,66 @@ model OtRoom {
 }
 
 model Surgery {
-  id                 String    @id @default(uuid())
-  patientId          String    @map("patient_id")
-  otRoomId           String    @map("ot_room_id")
-  surgeryType        String    @map("surgery_type")
-  surgeonId          String    @map("surgeon_id")
-  anesthetistId      String?   @map("anesthetist_id")
-  scheduledStart     DateTime  @map("scheduled_start")
-  scheduledEnd       DateTime  @map("scheduled_end")
-  actualStart        DateTime? @map("actual_start")
-  actualEnd          DateTime? @map("actual_end")
-  status             OTStatus  @default(SCHEDULED)
-  preOpChecklistJson Json      @default("{\"consent_form_confirmed\":false,\"fasting_confirmed\":false,\"blood_arranged\":false,\"identity_verified\":false,\"allergies_checked\":false,\"pre_op_vitals_recorded\":false,\"required_reports_reviewed\":false}") @map("pre_op_checklist_json")
-  postOpNotes        String?   @map("post_op_notes")
-  complications      String?
-  createdBy          String    @map("created_by")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  id                        String             @id @default(uuid())
+  patientId                 String             @map("patient_id")
+  otRoomId                  String             @map("ot_room_id")
+  surgeryType               String             @map("surgery_type")
+  priority                  SurgeryPriority    @default(ELECTIVE)
+  anesthesiaType            String?            @map("anesthesia_type")
+  notes                     String?
+  surgeonId                 String             @map("surgeon_id")
+  assistantSurgeonId        String?            @map("assistant_surgeon_id")
+  anesthetistId             String?            @map("anesthetist_id")
+  scheduledStart            DateTime           @map("scheduled_start")
+  scheduledEnd              DateTime           @map("scheduled_end")
+  actualStart               DateTime?          @map("actual_start")
+  actualEnd                 DateTime?          @map("actual_end")
+  status                    OTStatus           @default(SCHEDULED)
+  preOpChecklistJson        Json               @default("{\"consent_form_confirmed\":false,\"fasting_confirmed\":false,\"blood_arranged\":false,\"identity_verified\":false,\"allergies_checked\":false,\"pre_op_vitals_recorded\":false,\"required_reports_reviewed\":false}") @map("pre_op_checklist_json")
+  postOpNotes               String?            @map("post_op_notes")
+  complications             String?
+  createdBy                 String             @map("created_by")
+  createdAt                 DateTime           @default(now()) @map("created_at")
+  updatedAt                 DateTime           @updatedAt @map("updated_at")
+  preOpStartedAt            DateTime?          @map("pre_op_started_at")
+  preOpStartedBy            String?            @map("pre_op_started_by")
+  actualStartAt             DateTime?          @map("actual_start_at")
+  startedBy                 String?            @map("started_by")
+  actualEndAt               DateTime?          @map("actual_end_at")
+  endedBy                   String?            @map("ended_by")
+  emergencyOverrideReason   String?            @map("emergency_override_reason")
+  intraoperativeNotes       String?            @map("intraoperative_notes")
+  outcomeNotes              String?            @map("outcome_notes")
+  postponeReason            String?            @map("postpone_reason")
 
-  patient     Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  otRoom      OtRoom  @relation(fields: [otRoomId], references: [id], onDelete: Restrict)
-  surgeon     Doctor  @relation("Surgeon", fields: [surgeonId], references: [id], onDelete: Restrict)
-  anesthetist Doctor? @relation("Anesthetist", fields: [anesthetistId], references: [id], onDelete: SetNull)
+  patient          Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  otRoom           OtRoom               @relation(fields: [otRoomId], references: [id], onDelete: Restrict)
+  surgeon          Doctor               @relation("Surgeon", fields: [surgeonId], references: [id], onDelete: Restrict)
+  assistantSurgeon Doctor?              @relation("AssistantSurgeon", fields: [assistantSurgeonId], references: [id], onDelete: SetNull)
+  anesthetist      Doctor?              @relation("Anesthetist", fields: [anesthetistId], references: [id], onDelete: SetNull)
+  statusEvents     SurgeryStatusEvent[]
 
   @@index([otRoomId, scheduledStart])
   @@index([surgeonId, scheduledStart])
+  @@index([assistantSurgeonId])
   @@index([status])
   @@map("surgeries")
+}
+
+model SurgeryStatusEvent {
+  id         String    @id @default(uuid())
+  surgeryId  String    @map("surgery_id")
+  fromStatus OTStatus? @map("from_status")
+  toStatus   OTStatus  @map("to_status")
+  changedBy  String    @map("changed_by")
+  actorName  String    @map("actor_name")
+  reason     String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  surgery    Surgery   @relation(fields: [surgeryId], references: [id], onDelete: Cascade)
+
+  @@index([surgeryId, createdAt])
+  @@map("surgery_status_events")
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -1769,5 +2047,7 @@ model AuditLog {
   @@index([createdAt])
   @@index([entityType, entityId, createdAt])
   @@index([module, createdAt])
+  @@index([module, action, createdAt])
+  @@index([module, userId, createdAt])
   @@map("audit_logs")
 }

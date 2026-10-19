@@ -1399,7 +1399,7 @@ export function toDoctor(doctor: ApiDoctor): Doctor {
 export function toAppointment(appointment: ApiAppointment): Appointment {
   const statusMap: Record<string, Appointment["status"]> = {
     PENDING_APPROVAL: "Pending Approval", CONFIRMED: "Confirmed", WAITING: "Waiting",
-    IN_CONSULTATION: "In Consultation", DONE: "Done", CANCELLED: "Cancelled", EXPIRED: "Expired", NO_SHOW: "No-show",
+    IN_CONSULTATION: "In Consultation", DONE: "Done", COMPLETED: "Done", CANCELLED: "Cancelled", EXPIRED: "Expired", NO_SHOW: "No-show",
   }
   const typeMap: Record<string, Appointment["type"]> = { NEW: "New Visit", FOLLOW_UP: "Follow-up", CONSULTATION: "Consultation" }
   return {

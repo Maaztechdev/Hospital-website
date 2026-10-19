@@ -169,11 +169,38 @@ export const consultationsService = {
           completedAt: existing.completedAt ?? new Date(),
         },
       });
-      await tx.appointment.update({ where: { id: existing.appointmentId }, data: { status: "DONE" } });
+      await tx.appointment.update({ where: { id: existing.appointmentId }, data: { status: "COMPLETED" } });
       return consultation;
     });
 
-    await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "consultations", entityType: "Consultation", entityId: id, oldValues: { prescriptionStatus: existing.prescriptionStatus }, newValues: { prescriptionStatus: "COMPLETED", appointmentStatus: "DONE" }, req });
+    await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "consultations", entityType: "Consultation", entityId: id, oldValues: { prescriptionStatus: existing.prescriptionStatus }, newValues: { prescriptionStatus: "COMPLETED", appointmentStatus: "COMPLETED" }, req });
     return updated;
+  },
+
+  async addAddendum(actor: AccessTokenPayload, id: string, note: string, req?: Request) {
+    const consultation = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true } });
+    if (!consultation) throw new NotFoundError("Consultation not found");
+    if (consultation.prescriptionStatus !== "COMPLETED") throw new ConflictError("Addenda can only be added after consultation completion");
+    if (actor.role !== "ADMIN" && consultation.doctor.userId !== actor.sub) {
+      throw new ForbiddenError("Only the assigned doctor or an admin may add to this consultation");
+    }
+
+    const addendum = await prisma.$transaction(async (tx) => {
+      const created = await tx.consultationAddendum.create({
+        data: { consultationId: id, authorId: actor.sub, note },
+        include: { author: { select: { name: true } } },
+      });
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "CREATE",
+        module: "consultations",
+        entityType: "ConsultationAddendum",
+        entityId: created.id,
+        newValues: { consultationId: id, addendumId: created.id, noteAdded: true },
+        req,
+      }, tx);
+      return created;
+    });
+    return addendum;
   },
 };

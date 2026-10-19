@@ -21,8 +21,8 @@ const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   PENDING_APPROVAL: ["CONFIRMED", "CANCELLED", "EXPIRED"],
   CONFIRMED: ["WAITING", "CANCELLED", "NO_SHOW", "EXPIRED"],
   WAITING: ["IN_CONSULTATION", "CANCELLED", "NO_SHOW", "EXPIRED"],
-  IN_CONSULTATION: ["DONE"],
-  DONE: [],
+  IN_CONSULTATION: ["COMPLETED"],
+  COMPLETED: [],
   CANCELLED: [],
   NO_SHOW: [],
   EXPIRED: [],
@@ -487,7 +487,7 @@ export const appointmentsService = {
   },
 
   async markDone(actor: AccessTokenPayload, id: string, req?: Request) {
-    return this.transitionStatus(actor, id, "DONE", {}, req, "COMPLETE");
+    return this.transitionStatus(actor, id, "COMPLETED", {}, req, "COMPLETE");
   },
 
   async markNoShow(actor: AccessTokenPayload, id: string, req?: Request) {

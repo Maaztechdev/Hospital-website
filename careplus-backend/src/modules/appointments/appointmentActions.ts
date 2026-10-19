@@ -17,7 +17,7 @@ const ALLOWED_ACTIONS: Record<AppointmentStatus, AppointmentAction[]> = {
   CONFIRMED: ["RESCHEDULE", "CANCEL", "MARK_NO_SHOW", "CALL_NEXT"],
   WAITING: ["CANCEL", "MARK_NO_SHOW", "START_CONSULTATION", "REQUEUE"],
   IN_CONSULTATION: ["COMPLETE"],
-  DONE: [],
+  COMPLETED: [],
   CANCELLED: [],
   NO_SHOW: [],
   EXPIRED: [],
