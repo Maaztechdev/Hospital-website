@@ -80,6 +80,7 @@ enum Priority {
   ROUTINE
   URGENT
   EMERGENCY
+  STAT
 }
 
 enum PrescriptionStatus {
@@ -203,6 +204,7 @@ enum InvoiceStatus {
 enum InvoiceItemType {
   CONSULTATION
   LAB
+  ULTRASOUND
   MEDICINE
   WARD
   OT
@@ -277,6 +279,8 @@ enum NotificationType {
   DISCHARGE_REMINDER
   SURGERY_STARTING_SOON
   OT_CHECKLIST_INCOMPLETE
+  ULTRASOUND_ASSIGNED
+  ULTRASOUND_REPORT_READY
 }
 
 enum AuditAction {
@@ -296,6 +300,18 @@ enum AuditAction {
   LOGIN_FAILED
   BACKUP
   RESTORE
+  ULTRASOUND_ORDER_CREATED
+  ULTRASOUND_ORDER_SCHEDULED
+  ULTRASOUND_ORDER_ASSIGNED
+  ULTRASOUND_STATUS_CHANGED
+  ULTRASOUND_FINDINGS_EDITED
+  ULTRASOUND_REPORT_VERIFIED
+  ULTRASOUND_REPORT_AMENDED
+  ULTRASOUND_REPORT_PRINTED
+  ULTRASOUND_IMAGES_ADDED
+  ULTRASOUND_IMAGES_REMOVED
+  ULTRASOUND_ORDER_CANCELLED
+  ULTRASOUND_PRICE_DISCOUNT_CHANGED
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -345,6 +361,8 @@ model User {
   nurseAssignments           NurseAssignment[]
   authAttempts               AuthAttempt[]
   ultrasoundTechnicianOrders UltrasoundOrder[]    @relation("UltrasoundTechnician")
+  ultrasoundVerifications   UltrasoundOrder[]     @relation("UltrasoundVerifier")
+  ultrasoundAmendments      UltrasoundReportAmendment[]
   ultrasoundReportsPerformed UltrasoundReport[]   @relation("UltrasoundReportPerformedBy")
   pharmacySales              PharmacySale[]
   verifiedLabOrders          LabOrder[]           @relation("LabOrderVerifier")
@@ -482,6 +500,7 @@ model Doctor {
   consultationFee Decimal  @map("consultation_fee") @db.Decimal(10, 2)
   isAvailable     Boolean  @default(true) @map("is_available")
   scheduleJson    Json?    @map("schedule_json")
+  signatureUrl    String?  @map("signature_url")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
@@ -1059,7 +1078,9 @@ enum UltrasoundOrderStatus {
   ORDERED
   SCHEDULED
   IN_PROGRESS
-  COMPLETED
+  REPORTED
+  VERIFIED
+  DELIVERED
   CANCELLED
 }
 
@@ -1075,8 +1096,16 @@ model UltrasoundOrder {
   completedAt    DateTime?             @map("completed_at")
   findings       String?
   impression     String?
+  structuredData Json?                 @map("structured_data")
   imageUrls      String[]              @default([]) @map("image_urls")
+  imageCaptions  String[]              @default([]) @map("image_captions")
   priority       Priority              @default(ROUTINE)
+  feeAmount      Decimal               @default(0) @map("fee_amount") @db.Decimal(12, 2)
+  discountAmount Decimal               @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  invoiceId      String?               @unique @map("invoice_id")
+  verifiedById   String?               @map("verified_by_id")
+  verifiedByName String?               @map("verified_by_name")
+  verifiedAt     DateTime?             @map("verified_at")
   notes          String?
   consultationId String?               @map("consultation_id")
   createdAt      DateTime              @default(now()) @map("created_at")
@@ -1085,14 +1114,37 @@ model UltrasoundOrder {
   patient      Patient       @relation("UltrasoundPatient", fields: [patientId], references: [id], onDelete: Restrict)
   doctor       Doctor        @relation("UltrasoundOrderingDoctor", fields: [doctorId], references: [id], onDelete: Restrict)
   technician   User?         @relation("UltrasoundTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  verifiedBy   User?         @relation("UltrasoundVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
   consultation Consultation? @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  amendments   UltrasoundReportAmendment[]
 
   @@index([patientId])
   @@index([doctorId])
   @@index([technicianId])
+  @@index([verifiedById])
   @@index([status, scheduledAt])
   @@index([consultationId])
+  @@index([createdAt])
+  @@index([priority, createdAt])
+  @@index([status, createdAt])
   @@map("ultrasound_orders")
+}
+
+model UltrasoundReportAmendment {
+  id        String   @id @default(uuid())
+  orderId   String   @map("order_id")
+  authorId  String   @map("author_id")
+  reason    String
+  oldValues Json     @map("old_values")
+  newValues Json     @map("new_values")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  order  UltrasoundOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  author User            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@map("ultrasound_report_amendments")
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -1233,6 +1285,7 @@ model Invoice {
   labPackage   LabPackage?   @relation(fields: [labPackageId], references: [id], onDelete: SetNull)
   labLedgerEntries LabLedgerEntry[]
   pharmacyLedgerEntries PharmacyLedgerEntry[]
+  ultrasoundOrder UltrasoundOrder?
 
   @@index([patientId])
   @@index([status])
@@ -1662,6 +1715,7 @@ model HospitalProfile {
   clinicDaysTimings   String?  @map("clinic_days_timings")
   refillText          String?  @map("refill_text")
   dispensingStampText String?  @map("dispensing_stamp_text")
+  reportFooter        String?  @map("report_footer")
   currency            String   @default("PKR")
   timezone            String   @default("Asia/Karachi")
   createdAt           DateTime @default(now()) @map("created_at")
@@ -1696,12 +1750,14 @@ model Backup {
 model AuditLog {
   id            String      @id @default(uuid())
   userId        String?     @map("user_id")
+  userRole      Role?       @map("user_role")
   action        AuditAction
   module        String
   entityType    String      @map("entity_type")
   entityId      String?     @map("entity_id")
   oldValuesJson Json?       @map("old_values_json")
   newValuesJson Json?       @map("new_values_json")
+  reason        String?
   ipAddress     String?     @map("ip_address")
   userAgent     String?     @map("user_agent")
   createdAt     DateTime    @default(now()) @map("created_at")

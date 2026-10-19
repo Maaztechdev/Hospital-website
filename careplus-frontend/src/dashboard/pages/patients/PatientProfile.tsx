@@ -354,6 +354,7 @@ export default function PatientProfile() {
                   <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-[var(--cp-ink)]">{scan.examType}</p><StatusBadge status={scan.status} /></div>
                   <p className="mt-1 text-xs text-[var(--cp-ink-soft)]">{formatDateTime(scan.createdAt)} · {scan.doctor?.user.name ?? "Ordering doctor"} · {scan.priority}</p>
                   {scan.impression && <p className="mt-2 text-sm text-[var(--cp-ink)]">{scan.impression}</p>}
+                  <a className="mt-2 inline-flex text-xs font-semibold text-[var(--cp-primary)] hover:underline" href={`/dashboard/ultrasound?orderId=${encodeURIComponent(scan.id)}`}>Open report / compare</a>
                 </li>)}
               </ul>
             )}

@@ -41,6 +41,20 @@ export function getAccessToken() {
   return sessionStorage.getItem(ACCESS_TOKEN_KEY)
 }
 
+export function getAccessTokenExpiration(): number | null {
+  const token = getAccessToken()
+  if (!token) return null
+  try {
+    const encodedPayload = token.split(".")[1]
+    if (!encodedPayload) return null
+    const normalizedPayload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/")
+    const payload = JSON.parse(atob(normalizedPayload)) as { exp?: number }
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+
 export function getSessionVersion() {
   return sessionVersion
 }
@@ -171,6 +185,38 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
   return body.data as T
 }
 
+export async function loadAuthenticatedImage(path?: string | null): Promise<string | null> {
+  if (!path) return null
+  const url = apiAssetUrl(path)
+  const imageUrl = new URL(url, window.location.origin)
+  const apiOrigin = new URL(API_BASE_URL, window.location.origin).origin
+  if (imageUrl.origin !== apiOrigin) return url
+
+  let accessToken = getAccessToken()
+  if (accessToken && tokenNeedsRefresh(accessToken)) accessToken = await refreshAccessToken()
+  const headers = new Headers()
+  if (accessToken) headers.set("Authorization", "Bearer " + accessToken)
+  const response = await fetch(url, { headers })
+  if (response.status === 401 && accessToken) {
+    const refreshedToken = await refreshAccessToken()
+    if (refreshedToken) {
+      headers.set("Authorization", "Bearer " + refreshedToken)
+      const retryResponse = await fetch(url, { headers })
+      if (!retryResponse.ok) throw new Error(`Unable to load report image (status ${retryResponse.status})`)
+      return URL.createObjectURL(await retryResponse.blob())
+    }
+  }
+  if (!response.ok) throw new Error(`Unable to load report image (status ${response.status})`)
+  return URL.createObjectURL(await response.blob())
+}
+
+export function openAuthenticatedPrintWindow(path: string): boolean {
+  const printWindow = window.open(path, "_blank")
+  if (!printWindow) return false
+  printWindow.opener = null
+  return true
+}
+
 export const api = {
   login: (email: string, password: string) =>
     apiRequest<{ accessToken: string; refreshToken: string; user: ApiUser }>("/auth/login", {
@@ -284,13 +330,30 @@ export const api = {
   verifyPublicLabReport: (orderNumber: string) => apiRequest<ApiPublicLabReportVerification>(`/lab/public/reports/${encodeURIComponent(orderNumber)}/verify`),
   listLabOrders: () => apiRequest<ApiLabOrder[]>("/lab/orders?limit=100"),
   listUltrasoundOrders: (params: Record<string, string> = {}) => apiRequest<ApiUltrasoundOrder[]>(`/ultrasound?${new URLSearchParams({ limit: "100", ...params }).toString()}`),
+  getUltrasoundScanCatalog: () => apiRequest<ApiUltrasoundScanType[]>("/ultrasound/settings/scan-catalog"),
+  updateUltrasoundScanCatalog: (catalog: ApiUltrasoundScanType[]) => apiRequest<ApiUltrasoundScanType[]>("/ultrasound/settings/scan-catalog", { method: "PUT", body: JSON.stringify(catalog) }),
+  listUltrasoundDoctors: () => apiRequest<ApiUltrasoundDoctorSignature[]>("/settings/ultrasound-doctors"),
+  uploadUltrasoundDoctorSignature: (doctorId: string, file: File) => { const body = new FormData(); body.append("file", file); return apiRequest<ApiUltrasoundDoctorSignature>(`/settings/ultrasound-doctors/${encodeURIComponent(doctorId)}/signature`, { method: "POST", body }) },
+  getUltrasoundOverview: () => apiRequest<ApiUltrasoundOverview>("/ultrasound/analytics/overview"),
+  getUltrasoundAnalyticsReport: (from?: string, to?: string) => apiRequest<ApiUltrasoundAnalyticsReport>(`/ultrasound/analytics/reports?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`),
+  getUltrasoundAuditTrail: (filters: ApiUltrasoundAuditFilters = {}) => apiRequest<ApiUltrasoundAuditPage>(`/ultrasound/audit-trail?${new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined && value !== "")) as Record<string, string>).toString()}`),
+  listUltrasoundAuditUsers: () => apiRequest<ApiUltrasoundAuditUser[]>("/ultrasound/audit-trail/users"),
   getUltrasoundOrder: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}`),
+  getUltrasoundOrderAudit: (id: string) => apiRequest<ApiUltrasoundAuditEntry[]>(`/ultrasound/${encodeURIComponent(id)}/audit-trail`),
+  logUltrasoundReportPrint: (id: string) => apiRequest<{ printNumber: number }>(`/ultrasound/${encodeURIComponent(id)}/print`, { method: "POST" }),
+  updateUltrasoundPricing: (id: string, payload: { feeAmount: number; discountAmount: number; reason?: string }) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/pricing`, { method: "PATCH", body: JSON.stringify(payload) }),
   listPatientUltrasounds: (patientId: string) => apiRequest<ApiUltrasoundOrder[]>(`/ultrasound/patient/${encodeURIComponent(patientId)}`),
   createUltrasoundOrder: (payload: ApiCreateUltrasoundOrderInput) => apiRequest<ApiUltrasoundOrder>("/ultrasound", { method: "POST", body: JSON.stringify(payload) }),
   scheduleUltrasound: (id: string, payload: ApiScheduleUltrasoundInput) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/schedule`, { method: "PATCH", body: JSON.stringify(payload) }),
   startUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/start`, { method: "PATCH" }),
   completeUltrasound: (id: string, payload: ApiCompleteUltrasoundInput) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/complete`, { method: "PATCH", body: JSON.stringify(payload) }),
+  reviewUltrasound: (id: string, payload: ApiUltrasoundReviewInput) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/review`, { method: "PATCH", body: JSON.stringify(payload) }),
+  verifyUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/verify`, { method: "PATCH" }),
+  deliverUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/deliver`, { method: "PATCH" }),
   uploadUltrasoundImages: (id: string, files: File[]) => { const body = new FormData(); files.forEach((file) => body.append("files", file)); return apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/images`, { method: "POST", body }) },
+  listUltrasoundTemplates: () => apiRequest<ApiUltrasoundTemplate[]>("/ultrasound/templates"),
+  listManageableUltrasoundTemplates: () => apiRequest<ApiUltrasoundTemplate[]>("/ultrasound/templates/manage"),
+  updateUltrasoundTemplate: (id: string, sections: ApiUltrasoundTemplateField[]) => apiRequest<ApiUltrasoundTemplate>(`/ultrasound/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ sections }) }),
   cancelUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/cancel`, { method: "PATCH" }),
   getLabOrder: (id: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}`),
   createLabOrder: (payload: ApiCreateLabOrderInput, approval?: { token?: string; pin?: string }) => apiRequest<ApiLabOrder>("/lab/orders", {
@@ -549,7 +612,7 @@ export interface ApiRolePermissionInput { role: string; module: string; allowedA
 
 export interface ApiHospitalProfile {
   id: string; name: string; registrationNo?: string | null; address?: string | null; phone?: string | null; email?: string | null;
-  logoUrl?: string | null; faviconUrl?: string | null; emergencyContact?: string | null; taxId?: string | null; pmdcRegistrationNo?: string | null; phcRegistrationNo?: string | null; phcRlNo?: string | null; clinicDaysTimings?: string | null; refillText?: string | null; dispensingStampText?: string | null; currency: string; timezone: string;
+  logoUrl?: string | null; faviconUrl?: string | null; emergencyContact?: string | null; taxId?: string | null; pmdcRegistrationNo?: string | null; phcRegistrationNo?: string | null; phcRlNo?: string | null; clinicDaysTimings?: string | null; refillText?: string | null; dispensingStampText?: string | null; reportFooter?: string | null; currency: string; timezone: string;
 }
 
 export interface ApiPatient {
@@ -902,14 +965,67 @@ export interface ApiLabSampleRejection {
   rejector?: { name: string } | null
   recollector?: { name: string } | null
 }
-export type ApiUltrasoundStatus = "ORDERED" | "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED"
+export type ApiUltrasoundStatus = "ORDERED" | "SCHEDULED" | "IN_PROGRESS" | "REPORTED" | "VERIFIED" | "DELIVERED" | "CANCELLED"
 export interface ApiUltrasoundOrder {
-  id: string; patientId: string; doctorId: string; technicianId?: string | null; consultationId?: string | null; examType: string; status: ApiUltrasoundStatus; priority: "ROUTINE" | "URGENT" | "EMERGENCY"; scheduledAt?: string | null; performedAt?: string | null; completedAt?: string | null; findings?: string | null; impression?: string | null; imageUrls: string[]; notes?: string | null; createdAt: string
-  patient?: { id: string; mrNumber: string; firstName: string; lastName: string }; doctor?: { user: { name: string } } | null; technician?: { id: string; name: string } | null
+  id: string; patientId: string; doctorId: string; technicianId?: string | null; consultationId?: string | null; examType: string; status: ApiUltrasoundStatus; priority: "ROUTINE" | "URGENT" | "STAT" | "EMERGENCY"; feeAmount: number | string; discountAmount: number | string; scheduledAt?: string | null; performedAt?: string | null; completedAt?: string | null; findings?: string | null; impression?: string | null; structuredData?: Record<string, ApiUltrasoundStructuredValue> | null; imageUrls: string[]; imageCaptions?: string[]; verifiedById?: string | null; verifiedByName?: string | null; verifiedAt?: string | null; amendments?: Array<{ id: string; reason: string; oldValues: Record<string, unknown>; newValues: Record<string, unknown>; createdAt: string; author: { id: string; name: string } }>; notes?: string | null; createdAt: string
+  patient?: { id: string; mrNumber: string; firstName: string; lastName: string; age?: number | null; gender?: string }; doctor?: { signatureUrl?: string | null; user: { name: string } } | null; technician?: { id: string; name: string } | null; verifiedBy?: { id: string; name: string; doctorProfile?: { signatureUrl?: string | null } | null } | null; invoice?: { id: string; invoiceNumber: string; status: string; grandTotal: number | string; paidAmount: number | string; balanceAmount: number | string } | null
 }
-export interface ApiCreateUltrasoundOrderInput { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; notes?: string; consultationId?: string }
-export interface ApiScheduleUltrasoundInput { scheduledAt: string; technicianId?: string }
-export interface ApiCompleteUltrasoundInput { findings: string; impression: string; imageUrls?: string[] }
+export interface ApiUltrasoundScanType { name: "Obstetric" | "Abdomen" | "KUB" | "Renal" | "Pelvis" | "Thyroid" | "Breast" | "Doppler" | "Other"; fee: number; enabled: boolean }
+export interface ApiUltrasoundDoctorSignature { id: string; signatureUrl?: string | null; user: { name: string; role: string } }
+export type ApiUltrasoundStructuredValue = string | number | boolean | { status: "NORMAL" | "ABNORMAL"; notes: string } | null
+export type ApiUltrasoundTemplateFieldType = "organ" | "text" | "number" | "date" | "select" | "estimatedDueDate" | "gestationalAge"
+export interface ApiUltrasoundTemplateField { key: string; label: string; type: ApiUltrasoundTemplateFieldType; unit?: string; options?: string[]; calculatedFrom?: string; patientGender?: "MALE" | "FEMALE" | "OTHER" }
+export interface ApiUltrasoundTemplate { id: string; examinationType: string; sections: unknown[]; isActive: boolean }
+export interface ApiCreateUltrasoundOrderInput { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string }
+export interface ApiScheduleUltrasoundInput { scheduledAt: string; technicianId: string }
+export interface ApiCompleteUltrasoundInput { findings: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; imageUrls?: string[]; imageCaptions?: string[] }
+export interface ApiUltrasoundReviewInput { findings?: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; amendmentReason?: string }
+export interface ApiUltrasoundOverview {
+  stats: { todayScans: number; pending: number; inProgress: number; awaitingVerification: number; urgent: number; todayRevenue: number }
+  recentActivity: Array<{ id: string; examType: string; status: ApiUltrasoundStatus; priority: string; createdAt: string; updatedAt: string; patient: { firstName: string; lastName: string; mrNumber: string } }>
+  scansPerDay: Array<{ day: string; count: number }>
+}
+export interface ApiUltrasoundAnalyticsReport {
+  totalScans: number
+  totalRevenue: number
+  discountsGiven: number
+  averageTurnaroundHours: number
+  turnaroundSampleSize: number
+  byScanType: Array<{ examType: string; count: number; revenue: number }>
+  byTechnician: Array<{ technicianId: string; technicianName: string; count: number; revenue: number }>
+  byDoctor: Array<{ doctorId: string; doctorName: string; count: number; revenue: number }>
+}
+export type ApiUltrasoundAuditAction =
+  | "ULTRASOUND_ORDER_CREATED"
+  | "ULTRASOUND_ORDER_SCHEDULED"
+  | "ULTRASOUND_ORDER_ASSIGNED"
+  | "ULTRASOUND_STATUS_CHANGED"
+  | "ULTRASOUND_FINDINGS_EDITED"
+  | "ULTRASOUND_REPORT_VERIFIED"
+  | "ULTRASOUND_REPORT_AMENDED"
+  | "ULTRASOUND_REPORT_PRINTED"
+  | "ULTRASOUND_IMAGES_ADDED"
+  | "ULTRASOUND_IMAGES_REMOVED"
+  | "ULTRASOUND_ORDER_CANCELLED"
+  | "ULTRASOUND_PRICE_DISCOUNT_CHANGED"
+  | "CREATE"
+  | "UPDATE"
+  | "STATUS_CHANGE"
+export interface ApiUltrasoundAuditUser { id: string; name: string; role: string }
+export interface ApiUltrasoundAuditEntry {
+  id: string
+  createdAt: string
+  action: ApiUltrasoundAuditAction
+  userRole: string | null
+  reason: string | null
+  oldValuesJson: unknown
+  newValuesJson: unknown
+  user: { id: string; name: string; role?: string } | null
+  entityId?: string | null
+  order?: { id: string; examType: string; patient: { firstName: string; lastName: string; mrNumber: string } } | null
+}
+export interface ApiUltrasoundAuditFilters { page?: number; limit?: number; from?: string; to?: string; userId?: string; action?: ApiUltrasoundAuditAction; search?: string }
+export interface ApiUltrasoundAuditPage { items: ApiUltrasoundAuditEntry[]; total: number; page: number; limit: number }
 export interface ApiCreateLabOrderInput { patientId: string; doctorId?: string; testId: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; sampleType?: string; clinicalNotes?: string; consultationId?: string; discountPercent?: number; discountReason?: string; referringClinicAccountId?: string }
 export interface ApiCreateLabPackageOrderInput { patientId: string; doctorId?: string; packageId: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; sampleType?: string; clinicalNotes?: string; consultationId?: string; discountPercent?: number; discountReason?: string; referringClinicAccountId?: string }
 export interface ApiLabPackageOrderResult { orders: ApiLabOrder[]; invoice: ApiInvoice }
@@ -1168,6 +1284,18 @@ export function toSurgery(surgery: ApiSurgery): Surgery {
     scheduledTime: start.toISOString().slice(11, 16), durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)),
     status: otStatusMap[surgery.status] ?? "Scheduled", preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
     activityLog: [],
+  }
+}
+
+export async function keepSessionSignedIn(): Promise<boolean> {
+  return (await refreshAccessToken()) !== null
+}
+
+export async function logoutAndClearSession(): Promise<void> {
+  try {
+    await api.logout()
+  } finally {
+    clearSession()
   }
 }
 

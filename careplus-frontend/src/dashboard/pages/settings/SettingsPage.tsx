@@ -7,13 +7,13 @@ import { Select } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
-import { api, apiAssetUrl, type ApiDepartment, type ApiDepartmentHod, type ApiDoctorSchedule, type ApiDoctorScheduleInput, type ApiError, type ApiHospitalProfile, type ApiLabTest, type ApiMedicineCategory, type ApiNotificationTemplate, type ApiNotificationTemplateInput, type ApiNotificationType, type ApiOTRoom, type ApiPermissionAction, type ApiRolePermission, type ApiScheduleDay, type ApiWard } from "@/lib/api"
+import { api, apiAssetUrl, type ApiDepartment, type ApiDepartmentHod, type ApiDoctorSchedule, type ApiDoctorScheduleInput, type ApiError, type ApiHospitalProfile, type ApiLabTest, type ApiMedicineCategory, type ApiNotificationTemplate, type ApiNotificationTemplateInput, type ApiNotificationType, type ApiOTRoom, type ApiPermissionAction, type ApiRolePermission, type ApiScheduleDay, type ApiUltrasoundDoctorSignature, type ApiUltrasoundScanType, type ApiUltrasoundTemplate, type ApiUltrasoundTemplateField, type ApiWard } from "@/lib/api"
 import { DEFAULT_HOSPITAL_PROFILE, storeHospitalProfile, useHospitalProfile } from "@/lib/hospitalProfile"
 import { Modal, ConfirmDialog } from "@/dashboard/components/Primitives"
 import { Activity, Baby, Bone, Brain, HeartPulse, Pill, Stethoscope, Syringe, Trash2 } from "lucide-react"
 
 const SECTIONS = [
-  "Hospital Profile", "Departments", "Doctor Schedules", "Lab Tests", "Medicine Categories",
+  "Hospital Profile", "Departments", "Doctor Schedules", "Lab Tests", "Ultrasound Templates", "Ultrasound Billing", "Medicine Categories",
   "Ward Setup", "Room/Bed Setup", "OT Rooms", "Invoice Settings", "Pharmacy Discounts", "Notification Templates", "Role Permissions",
 ] as const
 
@@ -23,6 +23,53 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   contact_phone: "+92 42 3587 4210",
   email: "info@khalida.pk",
   address: "12-B Gulberg III, Lahore, Pakistan",
+}
+
+function UltrasoundBillingPanel() {
+  const [catalog, setCatalog] = React.useState<ApiUltrasoundScanType[]>([])
+  const [doctors, setDoctors] = React.useState<ApiUltrasoundDoctorSignature[]>([])
+  const [uploadingDoctorId, setUploadingDoctorId] = React.useState("")
+  const [loading, setLoading] = React.useState(true)
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState("")
+  React.useEffect(() => {
+    let active = true
+    Promise.all([api.getUltrasoundScanCatalog(), api.listUltrasoundDoctors()]).then(([items, clinicians]) => { if (active) { setCatalog(items); setDoctors(clinicians) } })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load scan fees.") })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+  const update = (name: ApiUltrasoundScanType["name"], change: Partial<ApiUltrasoundScanType>) =>
+    setCatalog((items) => items.map((item) => item.name === name ? { ...item, ...change } : item))
+  const save = async () => {
+    setSaving(true); setError("")
+    try { setCatalog(await api.updateUltrasoundScanCatalog(catalog)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save scan fees.") }
+    finally { setSaving(false) }
+  }
+  const uploadSignature = async (doctorId: string, file?: File) => {
+    if (!file) return
+    if (!["image/jpeg", "image/png"].includes(file.type)) { setError("Choose a PNG or JPEG signature image."); return }
+    setUploadingDoctorId(doctorId); setError("")
+    try {
+      const updated = await api.uploadUltrasoundDoctorSignature(doctorId, file)
+      setDoctors((items) => items.map((doctor) => doctor.id === updated.id ? updated : doctor))
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to upload signature.") }
+    finally { setUploadingDoctorId("") }
+  }
+  if (loading) return <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading ultrasound billing settings…</p>
+  return <div className="flex flex-col gap-4">
+    <p className="text-sm text-[var(--cp-ink-soft)]">Configure scan availability and default fees. New orders use these prices unless a doctor explicitly enters a different fee.</p>
+    <p className="text-xs text-[var(--cp-ink-soft)]">Hospital logo, name, address, phone and report footer are shared with the main hospital profile. Use <a className="font-semibold text-[var(--cp-primary)] hover:underline" href="/dashboard/settings">Hospital Profile</a> to edit branding, and <a className="font-semibold text-[var(--cp-primary)] hover:underline" href="/dashboard/admin/backup">Backup & Restore</a> for the existing database backup tools.</p>
+    {catalog.length === 0 ? <p role="alert" className="text-sm text-[var(--cp-critical)]">Scan catalog is empty. Apply the ultrasound billing migration to seed scan types.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs uppercase text-[var(--cp-ink-soft)]"><th className="py-2">Scan type</th><th>Fee</th><th>Enabled</th></tr></thead><tbody>{catalog.map((item) => <tr key={item.name} className="border-b last:border-0"><td className="py-3 font-medium">{item.name}</td><td><Input type="number" min="0" step="0.01" value={item.fee} onChange={(event) => update(item.name, { fee: Number(event.target.value) })} /></td><td><input type="checkbox" checked={item.enabled} onChange={(event) => update(item.name, { enabled: event.target.checked })} aria-label={`Enable ${item.name}`} /></td></tr>)}</tbody></table></div>}
+    {error && <p role="alert" className="text-sm text-[var(--cp-critical)]">{error}</p>}
+    <div className="flex justify-end"><Button onClick={() => void save()} disabled={saving || !catalog.length}>{saving ? "Saving…" : "Save scan fees"}</Button></div>
+    <section className="border-t border-[var(--cp-border)] pt-4">
+      <h3 className="mb-2 font-semibold">Doctor / radiologist signatures</h3>
+      {doctors.length ? <ul className="flex flex-col gap-2">{doctors.map((doctor) => <li key={doctor.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--cp-border)] p-3"><span className="text-sm">{doctor.user.name} <span className="text-xs text-[var(--cp-ink-soft)]">({doctor.user.role}) · {doctor.signatureUrl ? "Signature uploaded" : "No signature"}</span></span><label className="cursor-pointer text-sm font-medium text-[var(--cp-primary)]"><input className="sr-only" type="file" accept="image/png,image/jpeg" disabled={uploadingDoctorId === doctor.id} onChange={(event) => void uploadSignature(doctor.id, event.target.files?.[0])} />{uploadingDoctorId === doctor.id ? "Uploading…" : "Upload signature"}</label></li>)}</ul> : <p className="text-sm text-[var(--cp-ink-soft)]">No doctor or radiologist profiles found.</p>}
+      <p className="mt-2 text-xs text-[var(--cp-ink-soft)]">PNG/JPEG only, up to 2 MB. Uploads are stored in private files.</p>
+    </section>
+  </div>
 }
 
 const DEFAULT_PROFILE = DEFAULT_HOSPITAL_PROFILE
@@ -47,6 +94,99 @@ function SettingsField({ label, value, onChange, placeholder, textarea }: { labe
       {textarea ? <Textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} /> : <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />}
     </div>
   )
+}
+
+function ultrasoundTemplateFields(value: unknown): value is ApiUltrasoundTemplateField[] {
+  const types = new Set(["organ", "text", "number", "date", "select", "estimatedDueDate", "gestationalAge"])
+  return Array.isArray(value) && value.length > 0 && value.length <= 60 && value.every((item) => {
+    if (!item || typeof item !== "object") return false
+    const field = item as Record<string, unknown>
+    return typeof field.key === "string" && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(field.key)
+      && typeof field.label === "string" && field.label.trim().length > 0
+      && typeof field.type === "string" && types.has(field.type)
+      && (field.unit === undefined || typeof field.unit === "string")
+      && (field.calculatedFrom === undefined || typeof field.calculatedFrom === "string")
+      && (field.patientGender === undefined || ["MALE", "FEMALE", "OTHER"].includes(String(field.patientGender)))
+      && (field.options === undefined || (Array.isArray(field.options) && field.options.every((option) => typeof option === "string")))
+  })
+}
+
+function UltrasoundTemplatesPanel() {
+  const { toast } = useToast()
+  const [templates, setTemplates] = React.useState<ApiUltrasoundTemplate[]>([])
+  const [selectedId, setSelectedId] = React.useState("")
+  const [json, setJson] = React.useState("")
+  const [loading, setLoading] = React.useState(true)
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState("")
+  const selected = templates.find((template) => template.id === selectedId)
+  const supportedTemplates = templates.filter((template) =>
+    ["obstetric", "abdomen", "kub", "renal", "pelvis", "thyroid", "breast", "doppler", "other"].includes(template.examinationType.toLowerCase()),
+  )
+
+  React.useEffect(() => {
+    let active = true
+    setLoading(true)
+    api.listManageableUltrasoundTemplates().then((items) => {
+      if (!active) return
+      const supported = items.filter((template) =>
+        ["obstetric", "abdomen", "kub", "renal", "pelvis", "thyroid", "breast", "doppler", "other"].includes(template.examinationType.toLowerCase()),
+      )
+      setTemplates(supported)
+      setSelectedId((id) => supported.some((template) => template.id === id) ? id : supported[0]?.id ?? "")
+      setError("")
+    }).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to load ultrasound templates.")
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  React.useEffect(() => {
+    if (selected) setJson(JSON.stringify(selected.sections, null, 2))
+  }, [selected])
+
+  const save = async () => {
+    setError("")
+    let fields: unknown
+    try { fields = JSON.parse(json) } catch { setError("Enter valid JSON before saving the template."); return }
+    if (!ultrasoundTemplateFields(fields)) {
+      setError("Template JSON must be an array of 1–60 fields with valid keys, labels, and field types.")
+      return
+    }
+
+    if (new Set(fields.map((field) => field.key)).size !== fields.length) {
+      setError("Each field in a template must have a unique key.")
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await api.updateUltrasoundTemplate(selectedId, fields)
+      setTemplates((items) => items.map((item) => item.id === updated.id ? updated : item))
+      toast({ title: "Template saved", description: `${updated.examinationType} reporting fields updated.`, variant: "success" })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save ultrasound template.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading ultrasound templates…</p>
+  if (error && supportedTemplates.length === 0) return <p role="alert" className="text-sm text-[var(--cp-critical)]">{error}</p>
+  return <div className="flex flex-col gap-4">
+    <p className="text-sm text-[var(--cp-ink-soft)]">Edit structured fields used by the Ultrasound completion form. Field types: organ, text, number, date, select, estimatedDueDate, gestationalAge.</p>
+    <div>
+      <Label htmlFor="ultrasound-template-select">Scan type</Label>
+      <Select id="ultrasound-template-select" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+        {supportedTemplates.map((template) => <option key={template.id} value={template.id}>{template.examinationType}</option>)}
+      </Select>
+    </div>
+    <div>
+      <Label htmlFor="ultrasound-template-json">Template fields (JSON)</Label>
+      <Textarea id="ultrasound-template-json" value={json} onChange={(event) => setJson(event.target.value)} rows={16} spellCheck={false} className="font-mono text-xs" />
+    </div>
+    {error && <p role="alert" className="text-sm text-[var(--cp-critical)]">{error}</p>}
+    <div className="flex justify-end"><Button size="sm" onClick={() => void save()} disabled={saving || loading || !selected}>{saving ? "Saving…" : "Save template"}</Button></div>
+  </div>
 }
 
 const DEPARTMENT_ICONS = { HeartPulse, Bone, Baby, Brain, Pill, Stethoscope, Syringe, Activity }
@@ -729,6 +869,7 @@ function SectionPanel({ section }: { section: string }) {
           clinicDaysTimings: profile.clinicDaysTimings?.trim() || null,
           refillText: profile.refillText?.trim() || null,
           dispensingStampText: profile.dispensingStampText?.trim() || null,
+          reportFooter: profile.reportFooter?.trim() || null,
         }
         const saved = await api.updateHospitalProfile(payload); storeHospitalProfile(saved); setProfile(saved)
       }
@@ -759,6 +900,7 @@ function SectionPanel({ section }: { section: string }) {
         <div className="sm:col-span-2"><SettingsField label="Clinic Days & Timings" value={profile.clinicDaysTimings ?? ""} onChange={(value) => updateProfile("clinicDaysTimings", value)} textarea placeholder="e.g. Mon-Sat, 9:00 AM - 5:00 PM" /></div>
         <div className="sm:col-span-2"><SettingsField label="Prescription Refill Text" value={profile.refillText ?? ""} onChange={(value) => updateProfile("refillText", value)} placeholder="e.g. Refills: 0 1 2 3 4" /></div>
         <div className="sm:col-span-2"><SettingsField label="Dispensing Stamp Text" value={profile.dispensingStampText ?? ""} onChange={(value) => updateProfile("dispensingStampText", value)} placeholder="Optional digital dispensing note" /></div>
+        <div className="sm:col-span-2"><SettingsField label="Ultrasound report footer" value={profile.reportFooter ?? ""} onChange={(value) => updateProfile("reportFooter", value)} textarea placeholder="Optional report footer text" /></div>
         <div><Label>Hospital Logo</Label><label className="mt-1 flex min-h-28 cursor-pointer items-center justify-center rounded-lg border border-dashed border-[var(--cp-border-strong)] p-3 text-center text-sm text-[var(--cp-ink-soft)]"><input className="sr-only" type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={(e) => uploadAsset("logo", e.target.files?.[0])} />{profile.logoUrl ? <img src={apiAssetUrl(profile.logoUrl)} alt="Hospital logo" className="max-h-20 max-w-full object-contain" /> : uploading === "logo" ? "Uploading..." : "Drop or click to upload"}</label></div>
         <div><Label>Favicon</Label><label className="mt-1 flex min-h-28 cursor-pointer items-center justify-center rounded-lg border border-dashed border-[var(--cp-border-strong)] p-3 text-center text-sm text-[var(--cp-ink-soft)]"><input className="sr-only" type="file" accept="image/png,image/jpeg,image/svg+xml,image/x-icon" onChange={(e) => uploadAsset("favicon", e.target.files?.[0])} />{profile.faviconUrl ? <img src={apiAssetUrl(profile.faviconUrl)} alt="Hospital favicon" className="h-8 w-8 object-contain" /> : uploading === "favicon" ? "Uploading..." : "Upload 32 x 32 icon"}</label></div>
       </div>
@@ -771,6 +913,12 @@ function SectionPanel({ section }: { section: string }) {
     ),
     "Lab Tests": (
       <LabTestsPanel />
+    ),
+    "Ultrasound Templates": (
+      <UltrasoundTemplatesPanel />
+    ),
+    "Ultrasound Billing": (
+      <UltrasoundBillingPanel />
     ),
     "Notification Templates": (
       <NotificationTemplatesPanel />
@@ -801,7 +949,7 @@ function SectionPanel({ section }: { section: string }) {
   return (
     <div className="flex flex-col gap-4">
       {content[section]}
-      {section !== "Doctor Schedules" && section !== "Notification Templates" && section !== "Ward Setup" && section !== "Room/Bed Setup" && section !== "OT Rooms" && section !== "Medicine Categories" && section !== "Invoice Settings" && section !== "Pharmacy Discounts" && section !== "Role Permissions" && <div className="flex justify-end border-t border-[var(--cp-border)] pt-4">
+      {section !== "Doctor Schedules" && section !== "Notification Templates" && section !== "Ultrasound Templates" && section !== "Ward Setup" && section !== "Room/Bed Setup" && section !== "OT Rooms" && section !== "Medicine Categories" && section !== "Invoice Settings" && section !== "Pharmacy Discounts" && section !== "Role Permissions" && <div className="flex justify-end border-t border-[var(--cp-border)] pt-4">
         <Button size="sm" onClick={save} disabled={saving}>{saving ? "Saving..." : "Save Changes"}</Button>
       </div>}
     </div>

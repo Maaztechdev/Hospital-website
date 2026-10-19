@@ -1,4 +1,4 @@
-import type { BloodGroup } from "@/dashboard/types"
+import { ROLE_LABELS, type BloodGroup, type Role } from "@/dashboard/types"
 
 // Shared formatting utilities for the dashboard. Keep all PKR/date/id
 // formatting centralized here so every module stays consistent.
@@ -81,6 +81,10 @@ export function formatTimeAgo(iso: string): string {
   if (diffHr < 24) return `${diffHr} hr ago`
   const diffDay = Math.floor(diffHr / 24)
   return `${diffDay} day${diffDay > 1 ? "s" : ""} ago`
+}
+
+export function formatStaffDisplayName(name: string, role: Role): string {
+  return name.trim() || ROLE_LABELS[role]
 }
 
 export function formatWaitingTime(iso?: string): string {

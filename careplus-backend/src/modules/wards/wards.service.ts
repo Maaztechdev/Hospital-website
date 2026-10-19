@@ -230,7 +230,7 @@ export const wardsService = {
         take: 10,
       }),
       prisma.ultrasoundOrder.findMany({
-        where: { patientId: admission.patientId, status: "COMPLETED" },
+        where: { patientId: admission.patientId, status: { in: ["REPORTED", "VERIFIED", "DELIVERED"] } },
         orderBy: { completedAt: "desc" },
         take: 10,
       }),

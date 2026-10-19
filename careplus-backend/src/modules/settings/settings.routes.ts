@@ -12,6 +12,7 @@ import { validate } from "@common/middleware/validate";
 import { asyncHandler } from "@common/utils/asyncHandler";
 import { sendSuccess } from "@common/utils/apiResponse";
 import { writeAuditLog } from "@common/utils/auditLog";
+import { savePrivateUpload } from "@common/utils/privateFiles";
 import { assertDoctorOwns } from "@common/utils/recordAuthorization";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "@common/errors/AppError";
 import { DepartmentStatus, NotificationType, Role } from "@prisma/client";
@@ -32,11 +33,17 @@ const hospitalProfileSchema = z.object({
   clinicDaysTimings: z.string().trim().max(500).nullable().optional(),
   refillText: z.string().trim().max(500).nullable().optional(),
   dispensingStampText: z.string().trim().max(200).nullable().optional(),
+  reportFooter: z.string().trim().max(1000).nullable().optional(),
   currency: z.enum(currencies),
   timezone: z.string().refine((value) => { try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; } }, "Invalid IANA timezone"),
 });
 const setSettingSchema = z.object({ value: z.unknown() });
 const upload = multer({ storage: multer.memoryStorage() });
+const signatureUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => callback(null, ["image/jpeg", "image/png"].includes(file.mimetype)),
+});
 const profileId = "default";
 const departmentIdSchema = z.object({ id: z.string().uuid() });
 const departmentStatusSchema = z.object({ status: z.enum(["ACTIVE", "INACTIVE"]) });
@@ -323,6 +330,26 @@ router.put("/hospital-profile", requireRole(["ADMIN"]), validate({ body: hospita
   const profile = await prisma.hospitalProfile.upsert({ where: { id: profileId }, create: { id: profileId, ...req.body }, update: req.body });
   await writeAuditLog({ userId: req.user.sub, action: "UPDATE", module: "settings", entityType: "HospitalProfile", entityId: profileId, newValues: profile, req });
   sendSuccess(res, 200, { data: profile, message: "Hospital profile updated" });
+}));
+
+router.get("/ultrasound-doctors", requireRole(["ADMIN"]), asyncHandler(async (_req: Request, res: Response) => {
+  const doctors = await prisma.doctor.findMany({
+    where: { user: { role: { in: [Role.DOCTOR, Role.RADIOLOGIST] } } },
+    select: { id: true, signatureUrl: true, user: { select: { name: true, role: true } } },
+    orderBy: { user: { name: "asc" } },
+  });
+  sendSuccess(res, 200, { data: doctors });
+}));
+
+router.post("/ultrasound-doctors/:doctorId/signature", requireRole(["ADMIN"]), signatureUpload.single("file"), asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw new UnauthorizedError();
+  const doctorId = z.string().uuid().safeParse(req.params.doctorId);
+  if (!doctorId.success) throw new BadRequestError("Invalid doctor ID");
+  if (!req.file) throw new BadRequestError("A PNG or JPEG signature image is required");
+  const url = await savePrivateUpload(req.file, "image", "doctor-signatures");
+  const doctor = await prisma.doctor.update({ where: { id: doctorId.data }, data: { signatureUrl: url }, select: { id: true, signatureUrl: true, user: { select: { name: true, role: true } } } });
+  await writeAuditLog({ userId: req.user.sub, action: "UPDATE", module: "settings", entityType: "DoctorSignature", entityId: doctor.id, newValues: { signatureUrl: url }, req });
+  sendSuccess(res, 200, { data: doctor, message: "Doctor signature uploaded" });
 }));
 
 for (const type of ["logo", "favicon"] as const) {

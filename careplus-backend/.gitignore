@@ -5,3 +5,6 @@ dist/
 !.env.example
 coverage/
 *.log
+prisma/backups/
+scratch/
+direct_audit*

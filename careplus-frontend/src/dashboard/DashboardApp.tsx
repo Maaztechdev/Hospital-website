@@ -28,6 +28,9 @@ const LabSettingsPage = lazy(() => import("@/dashboard/pages/lab/LabSettingsPage
 const LabInventoryPage = lazy(() => import("@/dashboard/pages/lab/LabInventoryPage"))
 const LabOrderDetail = lazy(() => import("@/dashboard/pages/lab/LabOrderDetail"))
 const UltrasoundDashboard = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundDashboard"))
+const UltrasoundOverviewPage = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundOverviewPage"))
+const UltrasoundReportsPage = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundReportsPage"))
+const UltrasoundAuditTrailPage = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundAuditTrailPage"))
 const InvoiceDetail = lazy(() => import("@/dashboard/pages/billing/InvoiceDetail"))
 const NursePanel = lazy(() => import("@/dashboard/pages/nurse/NursePanel"))
 const OTDashboard = lazy(() => import("@/dashboard/pages/ot/OTDashboard"))
@@ -272,6 +275,18 @@ export default function DashboardApp() {
           element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "lab_technician", "pathologist", "nurse"]}><LabOrderDetail /></RoleGuard></DashboardShell>}
         />
 
+        <Route
+          path="ultrasound/overview"
+          element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><UltrasoundOverviewPage /></RoleGuard></DashboardShell>}
+        />
+        <Route
+          path="ultrasound/reports"
+          element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><UltrasoundReportsPage /></RoleGuard></DashboardShell>}
+        />
+        <Route
+          path="ultrasound/audit-trail"
+          element={<DashboardShell><RoleGuard allow={["admin"]}><UltrasoundAuditTrailPage /></RoleGuard></DashboardShell>}
+        />
         <Route
           path="ultrasound"
           element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "lab_technician", "ultrasound_tech", "ultrasound_technician", "radiologist", "nurse"]}><UltrasoundDashboard /></RoleGuard></DashboardShell>}

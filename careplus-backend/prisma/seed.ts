@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import argon2 from "argon2";
 import { generateNextAppointmentToken } from "../src/common/utils/sequenceGenerators";
+import { ultrasoundTemplateDefaults } from "../src/modules/ultrasound/ultrasoundTemplateDefaults";
 
 const prisma = new PrismaClient();
 
@@ -136,6 +137,14 @@ async function main() {
           'ROUTINE'::"Priority", 'WALK_IN'::"AppointmentSource", ${receptionist.id}, NOW(), NOW()
         )
       `;
+    });
+  }
+
+  for (const template of ultrasoundTemplateDefaults) {
+    await prisma.ultrasoundReportTemplate.upsert({
+      where: { examinationType: template.examinationType },
+      create: { ...template, isActive: true },
+      update: {},
     });
   }
 

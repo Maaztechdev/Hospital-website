@@ -1,7 +1,7 @@
 import type { Role } from "@prisma/client";
 
 export type PermissionAction = "view" | "create" | "edit" | "delete" | "export";
-export type PermissionModule = "patients" | "appointments" | "ward" | "pharmacy" | "lab" | "billing" | "queue";
+export type PermissionModule = "patients" | "appointments" | "ward" | "pharmacy" | "lab" | "ultrasound" | "billing" | "queue";
 
 export const permissions: Record<PermissionModule, Record<PermissionAction, Role[]>> = {
   patients: {
@@ -19,6 +19,13 @@ export const permissions: Record<PermissionModule, Record<PermissionAction, Role
   },
   lab: {
     view: ["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE"], create: ["ADMIN", "DOCTOR", "RECEPTIONIST"], edit: ["ADMIN", "LAB_TECHNICIAN"], delete: ["ADMIN"], export: ["ADMIN", "LAB_TECHNICIAN"],
+  },
+  ultrasound: {
+    view: ["ADMIN", "DOCTOR", "RECEPTIONIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"],
+    create: ["DOCTOR", "RADIOLOGIST"],
+    edit: ["ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "DOCTOR", "RADIOLOGIST"],
+    delete: ["ADMIN", "RECEPTIONIST"],
+    export: ["ADMIN", "RECEPTIONIST", "DOCTOR", "RADIOLOGIST"],
   },
   billing: {
     view: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"], create: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"], edit: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"], delete: ["ADMIN", "BILLING_MANAGER"], export: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"],

@@ -143,7 +143,7 @@ describe("Patient clinical summary", () => {
       });
       labOrderIds.push(labOrder.id);
       const ultrasound = await prisma.ultrasoundOrder.create({
-        data: { patientId: patient.id, doctorId: doctor.id, examType: "KUB", status: "COMPLETED", completedAt: new Date() },
+        data: { patientId: patient.id, doctorId: doctor.id, examType: "KUB", status: "REPORTED", completedAt: new Date() },
       });
       ultrasoundOrderIds.push(ultrasound.id);
       const unrelatedAppointment = await prisma.appointment.create({
@@ -176,7 +176,7 @@ describe("Patient clinical summary", () => {
       expect(summary.previouslyPrescribedMedicines).toHaveLength(2);
       expect(summary.vitals[0]).toMatchObject({ pulse: 72, weight: 62, isCritical: true });
       expect(summary.labResults[0]).toMatchObject({ test: `Clinical CBC ${suffix}`, result: "8.2 g/dL", flag: "LOW" });
-      expect(summary.ultrasounds[0]).toMatchObject({ type: "KUB", status: "COMPLETED" });
+      expect(summary.ultrasounds[0]).toMatchObject({ type: "KUB", status: "REPORTED" });
       expect(summary.hasCriticalVitals).toBe(true);
       expect(summary.hasAbnormalLab).toBe(true);
       await expect(patientsService.getClinicalSummary(actor, unrelatedPatient.id)).rejects.toThrow("not authorized");
