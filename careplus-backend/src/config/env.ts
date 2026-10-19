@@ -28,6 +28,7 @@ const envSchema = z.object({
   BCRYPT_SALT_ROUNDS: z.coerce.number().default(12),
   LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().default(10),
+  LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().default(100),
   ACCOUNT_LOCKOUT_MAX_ATTEMPTS: z.coerce.number().default(5),
   ACCOUNT_LOCKOUT_WINDOW_SECONDS: z.coerce.number().default(900),
 

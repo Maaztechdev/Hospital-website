@@ -1,18 +1,50 @@
+import { Request } from "express";
 import rateLimit from "express-rate-limit";
 import { env } from "@config/env";
 
-export const loginRateLimiter = rateLimit({
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string") {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || "127.0.0.1";
+}
+
+export function normalizeEmail(email: unknown): string {
+  if (typeof email !== "string") return "";
+  return email.trim().toLowerCase();
+}
+
+export const loginAccountRateLimiter = rateLimit({
   windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
   max: env.LOGIN_RATE_LIMIT_MAX,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req: Request) => `${getClientIp(req)}:${normalizeEmail(req.body?.email)}`,
   message: {
     success: false,
     data: null,
-    message: "Too many login attempts. Please try again later.",
+    message: "Too many login attempts for this account. Please try again later.",
     errors: null,
   },
 });
+
+export const loginIpRateLimiter = rateLimit({
+  windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
+  max: env.LOGIN_RATE_LIMIT_IP_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => getClientIp(req),
+  message: {
+    success: false,
+    data: null,
+    message: "Too many login attempts from this IP address. Please try again later.",
+    errors: null,
+  },
+});
+
+export const loginRateLimiter = [loginIpRateLimiter, loginAccountRateLimiter];
 
 export const forgotPasswordRateLimiter = rateLimit({
   windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
