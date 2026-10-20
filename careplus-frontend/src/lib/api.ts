@@ -240,6 +240,7 @@ export const api = {
     method: "PATCH",
     body: JSON.stringify({ ...payload, allergiesReviewed: true, chronicConditionsReviewed: true }),
   }),
+  getPatientPrintSummary: (id: string) => apiRequest<ApiPatientPrintSummary>(`/patients/${encodeURIComponent(id)}/print-summary`),
   listDoctors: () => apiRequest<ApiDoctor[]>("/appointments/doctors"),
   listPublicDepartments: () => apiRequest<ApiPublicDepartment[]>("/appointments/public/departments"),
   listPublicDoctors: () => apiRequest<ApiDoctor[]>("/appointments/public/doctors"),
@@ -268,6 +269,7 @@ export const api = {
   getMyWardRoundsToday: () => apiRequest<ApiDoctorWardRoundToday[]>("/doctors/me/ward-rounds/today"),
   setAdmissionReadyForDischarge: (admissionId: string, ready: boolean) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(admissionId)}/ready-for-discharge`, { method: "PATCH", body: JSON.stringify({ ready }) }),
   recordAdmissionDeposit: (id: string, payload: ApiRecordAdmissionDepositInput) => apiRequest<{ id: string; depositAmount: number | string; depositStatus: "PENDING" | "PAID" }>(`/wards/admissions/${encodeURIComponent(id)}/deposits`, { method: "POST", body: JSON.stringify(payload) }),
+  getDischargePrintData: (id: string) => apiRequest<ApiDischargePrintData>(`/wards/admissions/${encodeURIComponent(id)}/print`),
   createNurseAssignment: (payload: ApiNurseAssignmentInput) => apiRequest<ApiNurseAssignment>("/nursing/assignments", { method: "POST", body: JSON.stringify(payload) }),
   listNurseAssignments: (wardId?: string, shiftDate?: string) => apiRequest<ApiNurseAssignment[]>(`/nursing/assignments${wardId || shiftDate ? `?${new URLSearchParams({ ...(wardId ? { wardId } : {}), ...(shiftDate ? { shiftDate } : {}) }).toString()}` : ""}`),
   recordVitals: (payload: ApiRecordVitalsInput) => apiRequest<ApiPatientVitals>("/nursing/vitals", { method: "POST", body: JSON.stringify(payload) }),
@@ -484,6 +486,7 @@ export const api = {
   signPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/sign`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
   voidPrescription: (id: string, reason: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
   printPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/print`),
+  getConsultationPrescriptionPrintData: (id: string) => apiRequest<ApiConsultationPrescriptionPrintData>(`/prescriptions/consultations/${encodeURIComponent(id)}/print`),
   listPrescriptionTemplates: () => apiRequest<ApiPrescriptionTemplate[]>("/prescriptions/templates"),
   createPrescriptionTemplate: (payload: ApiPrescriptionTemplateInput) => apiRequest<ApiPrescriptionTemplate>("/prescriptions/templates", { method: "POST", body: JSON.stringify(payload) }),
   updatePrescriptionTemplate: (id: string, payload: ApiPrescriptionTemplateInput) => apiRequest<ApiPrescriptionTemplate>(`/prescriptions/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
@@ -781,6 +784,8 @@ export interface ApiPatient {
   firstName: string
   lastName: string
   age?: number | null
+  dateOfBirth?: string | null
+  dob?: string | null
   gender: "MALE" | "FEMALE" | "OTHER"
   phone: string
   email?: string | null
@@ -788,6 +793,9 @@ export interface ApiPatient {
   cnic?: string | null
   bloodGroup?: string | null
   allergies: string[]
+  allergiesReviewed?: boolean
+  chronicConditions?: string[]
+  chronicConditionsReviewed?: boolean
   emergencyContactName?: string | null
   emergencyContactPhone?: string | null
   notes?: string | null
@@ -1845,6 +1853,69 @@ export interface ApiPatientLedgerEntry {
   paymentMethod: ApiPayment["paymentMethod"]
   notes?: string | null
   createdAt: string
+}
+
+export interface ApiPatientPrintSummary {
+  patient: ApiPatient
+  chronicConditions: string[]
+  medicines: Array<{ medicineName: string; dosage: string; frequency: string; durationDays: number; prescribedAt: string }>
+  recentVisits: Array<{ id: string; visitDate: string; diagnosis?: string | null; chiefComplaint?: string | null; doctorSpecialty?: string | null; completedAt?: string | null }>
+  labResults: Array<{ id: string; testName: string; resultValue: string; unit?: string | null; referenceRange?: string | null; interpretation?: string | null; createdAt: string }>
+  ultrasoundResults: Array<{ id: string; examinationType: string; conclusion?: string | null; completedAt?: string | null }>
+  lastVitals: {
+    recordedAt: string
+    systolic?: number | null
+    diastolic?: number | null
+    pulse?: number | null
+    temperature?: number | string | null
+    temperatureUnit?: string | null
+    respiratoryRate?: number | null
+    weight?: number | string | null
+    oxygenSaturation?: number | null
+    heightCm?: number | null
+    estimated: boolean
+    critical: boolean
+  } | null
+  admissions: Array<{ id: string; admissionDate: string; dischargeDate?: string | null; status: string; admissionReason: string; bed: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string } } } }>
+  surgeries: Array<{ id: string; surgeryType: string; scheduledStart: string; status: string }>
+  balance: number
+}
+
+export interface ApiDischargePrintData {
+  admission: ApiAdmission & {
+    admissionDate: string
+    dischargeDate?: string | null
+    dischargeDetails?: ApiDischargeDetails | null
+    dischargeSummary?: string | null
+    patient: ApiPatient
+    attendingDoctor: { specialization?: string | null; user: { id: string; name: string; staffProfile?: { signatureUrl?: string | null; stampUrl?: string | null } | null } }
+  }
+  procedures: Array<{ id: string; surgeryType: string; scheduledStart: string; status: string; surgeon: { specialization?: string | null; user: { name: string } } }>
+  labResults: Array<{ id: string; testName: string; resultValue: string; unit?: string | null; referenceRange?: string | null; createdAt: string; orderedAt: string }>
+  ultrasoundResults: Array<{ id: string; examinationType: string; conclusion?: string | null; completedAt?: string | null }>
+  outstandingBalance: number
+}
+
+export interface ApiConsultationPrescriptionPrintData {
+  id: string
+  diagnosis?: string | null
+  chiefComplaint?: string | null
+  findings?: string | null
+  clinicalNotes?: string | null
+  bpSystolic?: number | null
+  bpDiastolic?: number | null
+  pulse?: number | null
+  temperature?: number | null
+  temperatureUnit?: string | null
+  respiratoryRate?: number | null
+  weight?: number | null
+  oxygenSaturation?: number | null
+  heightCm?: number | null
+  vitalsEstimated: boolean
+  patient: ApiPatient
+  appointment: { appointmentDate: string; timeSlot: string; tokenNumber: number }
+  doctor: { id: string; qualification?: string | null; specialization?: string | null; user: { id: string; name: string; staffProfile?: { qualification?: string | null; signatureUrl?: string | null; stampUrl?: string | null } | null }; prescriptionPadConfig?: unknown }
+  prescription: ApiPrescription
 }
 
 export interface ApiDoctorProductivityReport { doctorId: string; doctorName: string; consultationCount: number }
