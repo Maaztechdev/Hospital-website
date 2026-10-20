@@ -1,4 +1,4 @@
-import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus } from "@/dashboard/types"
+import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus, PrescriptionItem, AppointmentStatus } from "@/dashboard/types"
 import { formatBloodGroup, normalizePakistaniPhone } from "@/dashboard/lib/format"
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "")
@@ -414,10 +414,23 @@ export const api = {
   signPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/sign`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
   voidPrescription: (id: string, reason: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
   printPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/print`),
-  createConsultation: (payload: Record<string, unknown>) => apiRequest<ApiConsultation>("/consultations", { method: "POST", body: JSON.stringify(payload) }),
-  updateConsultation: (id: string, payload: Record<string, unknown>) => apiRequest<ApiConsultation>(`/consultations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  listPrescriptionTemplates: () => apiRequest<ApiPrescriptionTemplate[]>("/prescriptions/templates"),
+  createPrescriptionTemplate: (payload: ApiPrescriptionTemplateInput) => apiRequest<ApiPrescriptionTemplate>("/prescriptions/templates", { method: "POST", body: JSON.stringify(payload) }),
+  updatePrescriptionTemplate: (id: string, payload: ApiPrescriptionTemplateInput) => apiRequest<ApiPrescriptionTemplate>(`/prescriptions/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
+  deletePrescriptionTemplate: (id: string) => apiRequest<null>(`/prescriptions/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  createPrescriptionShare: (id: string) => apiRequest<ApiPrescriptionShare>(`/prescriptions/${encodeURIComponent(id)}/share`, { method: "POST" }),
+  uploadPrescriptionSharePdf: (id: string, shareId: string, pdf: Blob) => {
+    const body = new FormData()
+    body.set("file", pdf, "prescription.pdf")
+    return apiRequest<{ id: string; expiresAt: string }>(`/prescriptions/${encodeURIComponent(id)}/share/${encodeURIComponent(shareId)}/pdf`, { method: "POST", body })
+  },
+  getConsultation: (id: string) => apiRequest<ApiConsultation>(`/consultations/${encodeURIComponent(id)}`),
+  createConsultation: (payload: ApiCreateConsultationInput | Record<string, unknown>) => apiRequest<ApiConsultation>("/consultations", { method: "POST", body: JSON.stringify(payload) }),
+  updateConsultation: (id: string, payload: ApiUpdateConsultationInput | Record<string, unknown>) => apiRequest<ApiConsultation>(`/consultations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   signConsultation: (id: string) => apiRequest<ApiConsultation>(`/consultations/${id}/sign`, { method: "POST" }),
   completeConsultation: (id: string) => apiRequest<ApiConsultation>(`/consultations/${id}/complete`, { method: "POST" }),
+  addConsultationAddendum: (id: string, note: string) => apiRequest<ApiConsultationAddendum>(`/consultations/${encodeURIComponent(id)}/addenda`, { method: "POST", body: JSON.stringify({ note }) }),
+  searchIcd10: (query: string) => apiRequest<Array<{ code: string; description: string }>>(`/consultations/icd10?q=${encodeURIComponent(query)}`),
   listAuditLogs: () => apiRequest<ApiAuditLog[]>("/audit-logs?limit=200"),
   listUsers: (search = "") => apiRequest<ApiUser[]>(`/users?limit=100${search ? `&search=${encodeURIComponent(search)}` : ""}`),
   listUltrasoundStaff: () => apiRequest<ApiUser[]>("/users/ultrasound-staff"),
@@ -1042,12 +1055,94 @@ export interface ApiLabResultInput {
   inventoryOverrideReason?: string
 }
 
+export function getPrescriptionShareUrl(token: string, resource: "verify" | "pdf") {
+  return `${API_BASE_URL}/prescriptions/shared/${encodeURIComponent(token)}/${resource}`
+}
+
+export interface ApiPrescriptionShare {
+  id: string
+  token: string
+  expiresAt: string
+}
+
+export interface ApiPrescriptionTemplate {
+  id: string
+  name: string
+  items: PrescriptionItem[]
+  updatedAt: string
+}
+
+export interface ApiPrescriptionTemplateInput {
+  name: string
+  items: Array<{
+    medicine: string
+    medicineId?: string
+    doseAmount: string
+    doseUnit: string
+    route: string
+    frequencyCode: string
+    durationValue: string
+    durationUnit: string
+    instructions?: string
+  }>
+}
+
+export interface ApiConsultationAddendum {
+  id: string
+  consultationId: string
+  authorId: string
+  note: string
+  createdAt: string
+  author: { name: string }
+}
+
+export interface ApiConsultationVitalsInput {
+  bp_systolic?: number
+  bp_diastolic?: number
+  temperature?: number
+  temperature_unit?: "F" | "C"
+  pulse?: number
+  weight?: number
+  oxygen_saturation?: number
+  respiratory_rate?: number
+  height_cm?: number
+}
+
+export interface ApiCreateConsultationInput {
+  appointmentId: string
+  chiefComplaint?: string
+  vitals?: ApiConsultationVitalsInput
+  diagnosis?: string
+  diagnosisCode?: string
+  findings?: string
+  clinicalNotes?: string
+  followUpDate?: string
+  referral?: string
+}
+
+export type ApiUpdateConsultationInput = Partial<Omit<ApiCreateConsultationInput, "appointmentId">> & {
+  appointmentId?: string
+}
+
 export interface ApiConsultation {
   id: string
   appointmentId: string
   chiefComplaint?: string | null
+  bpSystolic?: number | null
+  bpDiastolic?: number | null
+  temperature?: number | null
+  temperatureUnit?: "F" | "C" | null
+  pulse?: number | null
+  weight?: number | null
+  oxygenSaturation?: number | null
+  respiratoryRate?: number | null
+  heightCm?: number | null
+  isCritical?: boolean
+  criticalConfirmed?: boolean
+  vitalsEstimated?: boolean
   vitalsJson?: Record<string, number> | null
   diagnosis?: string | null
+  diagnosisCode?: string | null
   findings?: string | null
   clinicalNotes?: string | null
   followUpDate?: string | null
@@ -1056,6 +1151,32 @@ export interface ApiConsultation {
   signedAt?: string | null
   patientId?: string
   doctorId?: string
+  patient?: { id: string; mrNumber: string; firstName: string; lastName: string; age?: number | null; gender?: string | null }
+  updatedAt?: string
+  addenda?: ApiConsultationAddendum[]
+  appointment?: { id?: string; tokenNumber: number; appointmentDate: string; timeSlot?: string; status: AppointmentStatus }
+  doctor?: { id?: string; user: { id?: string; name: string; role?: string }; department: { name: string } | null }
+  prescriptions?: Array<{
+    id: string
+    status: "DRAFT" | "SIGNED" | "COMPLETED"
+    signedAt?: string | null
+    items: Array<{
+      id: string
+      medicineName: string
+      dosage?: string
+      doseAmount?: number | null
+      doseUnit?: string | null
+      route?: string
+      frequency?: string
+      durationDays?: number
+      durationValue?: number | null
+      durationUnit?: string | null
+      instructions?: string | null
+      medicine?: { name: string; strength?: string | null; form?: string | null } | null
+    }>
+  }>
+  labOrders?: Array<{ id: string; status: string; orderedAt: string; test: { testName: string; testCode: string } }>
+  ultrasoundOrders?: Array<{ id: string; status: string; createdAt: string; examType: string; findings?: string | null; impression?: string | null }>
 }
 
 export interface ApiInvoiceItem {

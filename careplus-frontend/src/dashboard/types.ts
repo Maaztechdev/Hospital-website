@@ -121,7 +121,7 @@ export interface TimelineEvent {
 }
 
 export interface VitalSigns {
-  bp?: string
+  bp: string
   systolic?: string
   diastolic?: string
   temperature: string
@@ -139,13 +139,14 @@ export interface PrescriptionItem {
   medicineName?: string
   medicine: string
   genericName?: string
-  dosage?: string
+  dosage: string
   doseAmount?: string | number
   doseUnit?: string
   route: string
-  frequency?: string
+  frequency: string
   frequencyCode?: string
-  duration?: string
+  duration: string
+  durationDays?: number
   durationValue?: string | number
   durationUnit?: "days" | "weeks" | "months" | string
   instructions?: string
