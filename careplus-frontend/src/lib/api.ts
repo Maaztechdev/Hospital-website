@@ -263,6 +263,11 @@ export const api = {
   admitPatient: (payload: ApiAdmitPatientInput) => apiRequest<ApiAdmission>("/wards/admissions", { method: "POST", body: JSON.stringify(payload) }),
   transferAdmission: (id: string, payload: ApiTransferInput) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(id)}/transfer`, { method: "POST", body: JSON.stringify(payload) }),
   dischargeAdmission: (id: string, payload: ApiDischargeInput) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(id)}/discharge`, { method: "POST", body: JSON.stringify(payload) }),
+  listWardRounds: (admissionId: string) => apiRequest<ApiWardRound[]>(`/wards/admissions/${encodeURIComponent(admissionId)}/rounds`),
+  createWardRound: (admissionId: string, payload: ApiCreateWardRoundInput) => apiRequest<ApiWardRound>(`/wards/admissions/${encodeURIComponent(admissionId)}/rounds`, { method: "POST", body: JSON.stringify(payload) }),
+  getMyWardRoundsToday: () => apiRequest<ApiDoctorWardRoundToday[]>("/doctors/me/ward-rounds/today"),
+  setAdmissionReadyForDischarge: (admissionId: string, ready: boolean) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(admissionId)}/ready-for-discharge`, { method: "PATCH", body: JSON.stringify({ ready }) }),
+  recordAdmissionDeposit: (id: string, payload: ApiRecordAdmissionDepositInput) => apiRequest<{ id: string; depositAmount: number | string; depositStatus: "PENDING" | "PAID" }>(`/wards/admissions/${encodeURIComponent(id)}/deposits`, { method: "POST", body: JSON.stringify(payload) }),
   createNurseAssignment: (payload: ApiNurseAssignmentInput) => apiRequest<ApiNurseAssignment>("/nursing/assignments", { method: "POST", body: JSON.stringify(payload) }),
   listNurseAssignments: (wardId?: string, shiftDate?: string) => apiRequest<ApiNurseAssignment[]>(`/nursing/assignments${wardId || shiftDate ? `?${new URLSearchParams({ ...(wardId ? { wardId } : {}), ...(shiftDate ? { shiftDate } : {}) }).toString()}` : ""}`),
   recordVitals: (payload: ApiRecordVitalsInput) => apiRequest<ApiPatientVitals>("/nursing/vitals", { method: "POST", body: JSON.stringify(payload) }),
@@ -677,11 +682,74 @@ export interface ApiRoomBedBatchInput {
   addBeds: Array<{ wardId: string; roomNumber: string; bedNumbers: string[] }>
 }
 export interface ApiBedAvailability extends ApiBed { room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } }; admissions: Array<{ id: string; patient: { id: string; mrNumber: string; firstName: string; lastName: string }; attendingDoctor?: { user: { name: string } } | null; admissionDate: string }> }
-export interface ApiAdmission { id: string; patientId: string; bedId: string; attendingDoctorId: string; admissionType: ApiAdmissionType; admissionDate: string; admissionReason: string; depositAmount: number | string; status: ApiAdmissionStatus; dischargeDate?: string | null; dischargeSummary?: string | null; dischargeNotes?: string | null; patient: { id: string; mrNumber: string; firstName: string; lastName: string }; bed: { id: string; bedNumber: string; dailyRate: number | string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } }; attendingDoctor?: { user: { id: string; name: string } } | null; transfers?: ApiTransferRecord[] }
+export interface ApiDischargeDetails {
+  diagnosis: string
+  courseInHospital: string
+  procedures?: string[]
+  medications: string[]
+  conditionAtDischarge: string
+  followUpDate: string | null
+  referral: string
+  instructions: string
+}
+
+export interface ApiAdmission {
+  id: string
+  patientId: string
+  bedId: string
+  attendingDoctorId: string
+  admissionType: ApiAdmissionType
+  admissionDate: string
+  admissionReason: string
+  admissionNotes?: string | null
+  depositAmount: number | string
+  depositStatus?: "PENDING" | "PAID"
+  readyForDischarge?: boolean
+  readyForDischargeAt?: string | null
+  dailyRate?: number | string | null
+  status: ApiAdmissionStatus
+  dischargeDate?: string | null
+  dischargeSummary?: string | null
+  dischargeNotes?: string | null
+  dischargeDetails?: ApiDischargeDetails | null
+  outstandingBalance?: number | string
+  patient: { id: string; mrNumber: string; firstName: string; lastName: string; age?: number | null; allergies?: string[] }
+  bed: { id: string; bedNumber: string; dailyRate: number | string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } }
+  attendingDoctor?: { user: { id: string; name: string } } | null
+  transfers?: ApiTransferRecord[]
+}
 export interface ApiTransferRecord { id: string; admissionId: string; fromBedId: string; toBedId: string; transferDate: string; reason: string; createdBy?: string; fromBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } }; toBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } } }
-export interface ApiAdmitPatientInput { patientId: string; bedId: string; attendingDoctorId: string; admissionType?: ApiAdmissionType; admissionReason: string; depositAmount?: number }
+export interface ApiAdmitPatientInput { patientId: string; bedId: string; attendingDoctorId: string; admissionType?: ApiAdmissionType; admissionReason: string; depositAmount?: number; expectedStayDays?: number; dailyRate?: number }
 export interface ApiTransferInput { toBedId: string; reason: string }
-export interface ApiDischargeInput { dischargeSummary: string; dischargeNotes?: string }
+export interface ApiDischargeInput {
+  diagnosis?: string
+  courseInHospital?: string
+  medications?: string[]
+  conditionAtDischarge?: string
+  followUpDate?: string
+  referral?: string
+  instructions?: string
+  confirmUnpaidBalance?: boolean
+  dischargeSummary?: string
+  dischargeNotes?: string
+}
+export interface ApiCreateWardRoundInput { subjective?: string; findings?: string; assessment?: string; plan?: string }
+export interface ApiWardRound extends ApiCreateWardRoundInput { id: string; admissionId: string; doctorId: string; roundAt: string; createdAt: string; signedAt?: string | null; vitalsSnapshot?: Record<string, unknown> | null; doctor?: { id: string; name: string } }
+export interface ApiDoctorWardRoundToday {
+  id: string
+  admissionDate: string
+  daysAdmitted: number
+  readyForDischarge: boolean
+  roundDoneToday: boolean
+  lastRoundAt: string | null
+  patient: { id: string; mrNumber: string; firstName: string; lastName: string; age: number | null; allergies: string[] }
+  bed: { id: string; bedNumber: string; room: string; ward: string }
+  latestVitals: (ApiPatientVitals & { isCritical: boolean }) | null
+  pendingLabResults: Array<{ id: string; test: string; status: string; orderedAt: string; latestResult?: { resultValue: string; unit?: string | null; interpretation?: string | null } | null }>
+  pendingUltrasoundResults: Array<{ id: string; examType: string; status: string; createdAt: string }>
+  activeMedicationOrders: Array<{ prescriptionId: string; name: string; dose: string; frequency: string; durationDays: number }>
+}
+export interface ApiRecordAdmissionDepositInput { amount: number; paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET"; notes?: string }
 export interface ApiNurseAssignmentInput { nurseUserId: string; wardId: string; shiftDate: string; shiftType: ApiShiftType }
 export interface ApiNurseAssignment { id: string; nurseUserId: string; wardId: string; shiftDate: string; shiftType: ApiShiftType; isActive: boolean; nurse?: { id: string; name: string; email: string } }
 export interface ApiRecordVitalsInput { admissionId: string; bpSystolic?: number; bpDiastolic?: number; temperature?: number; pulse?: number; respiratoryRate?: number; oxygenSaturation?: number; painScore?: number; notes?: string }
