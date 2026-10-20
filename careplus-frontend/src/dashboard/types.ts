@@ -36,6 +36,8 @@ export interface Patient {
   mrNumber: string
   name: string
   age: number
+  dob?: string
+  dateOfBirth?: string
   gender: Gender
   phone: string
   email?: string
@@ -44,6 +46,7 @@ export interface Patient {
   bloodGroup: BloodGroup
   allergies: string[]
   emergencyContact: string
+  emergencyContactName?: string
   notes?: string
   registeredAt: string // ISO datetime
   lastVisit?: string
@@ -68,6 +71,8 @@ export interface Appointment {
   token: number
   mrNumber: string
   patientName: string
+  age?: number
+  gender?: Gender
   doctorId: string
   doctorName: string
   department: string
@@ -77,6 +82,7 @@ export interface Appointment {
   status: AppointmentStatus
   priority: Priority
   reason?: string
+  chiefComplaint?: string
   rejectionReason?: string
   createdAt: string
   waitingSince?: string // ISO datetime, set when status becomes Waiting
@@ -84,6 +90,7 @@ export interface Appointment {
 
 export interface Doctor {
   id: string
+  userId?: string
   name: string
   department: string
   designation: string
@@ -114,22 +121,33 @@ export interface TimelineEvent {
 }
 
 export interface VitalSigns {
-  bp: string
+  bp?: string
+  systolic?: string
+  diastolic?: string
   temperature: string
+  temperatureUnit?: "F" | "C"
   pulse: string
   weight: string
   spo2: string
   respiratoryRate: string
+  heightCm?: string
 }
 
 export interface PrescriptionItem {
   id: string
   medicineId?: string
+  medicineName?: string
   medicine: string
-  dosage: string
+  genericName?: string
+  dosage?: string
+  doseAmount?: string | number
+  doseUnit?: string
   route: string
-  frequency: string
-  duration: string
+  frequency?: string
+  frequencyCode?: string
+  duration?: string
+  durationValue?: string | number
+  durationUnit?: "days" | "weeks" | "months" | string
   instructions?: string
 }
 
@@ -145,6 +163,7 @@ export interface Consultation {
   chiefComplaint: string
   clinicalNotes: string
   diagnosis: string
+  diagnosisCode?: string
   prescriptions: PrescriptionItem[]
   labRecommendations: string[]
   followUpDate?: string
@@ -291,6 +310,7 @@ export interface Admission {
   admissionDate: string
   reason: string
   depositAmount: number
+  dailyRate?: number
   notes?: string
   status: AdmissionStatus
   dischargeDate?: string
@@ -336,7 +356,10 @@ export interface Surgery {
   procedureName: string
   surgeonId: string
   surgeonName: string
+  assistantSurgeonName?: string
   otRoom: string
+  priority?: "Elective" | "Urgent" | "Emergency"
+  anesthesiaType?: string
   scheduledDate: string // ISO date
   scheduledTime: string // HH:mm
   durationMinutes: number

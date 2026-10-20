@@ -70,6 +70,14 @@ export function formatDateTime(iso: string): string {
   return `${formatDate(iso)}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: HOSPITAL_TIMEZONE })}`
 }
 
+export function formatTime(iso: string): string {
+  if (!iso) return "—"
+  if (/^\d{2}:\d{2}(?::\d{2})?$/.test(iso)) return iso.slice(0, 5)
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: HOSPITAL_TIMEZONE })
+}
+
 export function formatTimeAgo(iso: string): string {
   const then = new Date(iso).getTime()
   const now = Date.now()
