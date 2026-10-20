@@ -234,6 +234,12 @@ export const api = {
     return apiRequest<ApiPatient[]>(`/patients?${params.toString()}`)
   },
   listPatients: (search = "") => apiRequest<ApiPatient[]>(`/patients?limit=100${search ? `&search=${encodeURIComponent(search)}` : ""}`),
+  getPatientProfile: (id: string) => apiRequest<ApiPatientProfileData>(`/patients/${encodeURIComponent(id)}/profile`),
+  getPatientClinicalSummary: (id: string) => apiRequest<ApiPatientClinicalSummary>(`/patients/${encodeURIComponent(id)}/clinical-summary`),
+  updatePatientClinicalHistory: (id: string, payload: Pick<ApiPatientClinicalSummary, "allergies" | "chronicConditions">) => apiRequest<Pick<ApiPatientClinicalSummary, "allergies" | "allergiesReviewed" | "chronicConditions" | "chronicConditionsReviewed">>(`/patients/${encodeURIComponent(id)}/clinical-summary`, {
+    method: "PATCH",
+    body: JSON.stringify({ ...payload, allergiesReviewed: true, chronicConditionsReviewed: true }),
+  }),
   listDoctors: () => apiRequest<ApiDoctor[]>("/appointments/doctors"),
   listPublicDepartments: () => apiRequest<ApiPublicDepartment[]>("/appointments/public/departments"),
   listPublicDoctors: () => apiRequest<ApiDoctor[]>("/appointments/public/doctors"),
@@ -1384,6 +1390,107 @@ export interface ApiOTRoomInput { name: string; isActive: boolean }
 export interface ApiScheduleSurgeryInput { patientId: string; otRoomId: string; surgeryType: string; surgeonId: string; scheduledStart: string; scheduledEnd: string; anesthetistId?: string }
 export interface ApiLowStockReport { medicineName: string; batchNumber: string; stockQuantity: number; reorderLevel: number }
 export interface ApiNearExpiryReport { medicineName: string; batchNumber: string; expiryDate: string; stockQuantity: number }
+export interface ApiPatientProfileData {
+  patient: ApiPatient
+  activeAdmission: ApiAdmission | null
+  startableAppointments: ApiAppointment[]
+  lastVitals: {
+    recordedAt: string
+    systolic: number | null
+    diastolic: number | null
+    pulse: number | null
+    temperature: number | string | null
+    temperatureUnit: string | null
+    respiratoryRate: number | null
+    weight: number | string | null
+    oxygenSaturation: number | null
+    heightCm: number | null
+    estimated: boolean
+  } | null
+  consultations: ApiPatientProfileConsultation[]
+  labOrders: Array<ApiLabOrder & { test: ApiLabTest; doctor?: { user: { name: string } } | null }>
+  ultrasoundOrders: ApiUltrasoundOrder[]
+  invoices: Array<ApiInvoice & {
+    pharmacySale?: {
+      createdAt: string
+      totalAmount: number | string
+      items: Array<{ id: string; quantity: number; medicine: { name: string } }>
+    } | null
+  }>
+  admissions: ApiAdmission[]
+  ledgerEntries: ApiPatientLedgerEntry[]
+  surgeries: ApiSurgery[]
+}
+
+export type ApiPatientProfileConsultation = Omit<ApiConsultation, "appointment" | "doctor" | "prescriptions" | "labOrders" | "ultrasoundOrders"> & {
+  appointment: { appointmentDate: string; tokenNumber: number; status: AppointmentStatus }
+  doctor: { id: string; specialization?: string | null; user: { name: string }; department: { name: string } | null }
+  prescriptions: ApiPrescription[]
+  labOrders: Array<{ id: string; testId: string; test: { testName: string } }>
+  ultrasoundOrders: Array<{ id: string; examType: string }>
+}
+
+export interface ApiPatientClinicalSummary {
+  allergies: string[]
+  allergiesReviewed: boolean
+  chronicConditions: string[]
+  chronicConditionsReviewed: boolean
+  medicalHistory: string | null
+  visits: Array<{ date: string; doctor: string; diagnosis: string | null; appointmentId: string }>
+  lastPrescription: null | {
+    date: string
+    signed: boolean
+    medicines: ApiPatientClinicalMedicine[]
+  }
+  previouslyPrescribedMedicines: ApiPatientClinicalMedicine[]
+  vitals: Array<{
+    date: string
+    systolic: number | null
+    diastolic: number | null
+    pulse: number | null
+    temperature: number | null
+    temperatureUnit: string | null
+    respiratoryRate: number | null
+    weight: number | null
+    oxygenSaturation: number | null
+    heightCm: number | null
+    estimated: boolean
+    isCritical: boolean
+  }>
+  labResults: Array<{ test: string; status: string; result: string | null; flag: string | null; date: string }>
+  ultrasounds: Array<{ id: string; type: string; status: string; date: string; result: string | null }>
+  currentAdmission: null | { ward: string; bed: string; since: string }
+  outstandingBalance: number
+  hasCriticalVitals: boolean
+  hasAbnormalLab: boolean
+}
+
+export interface ApiPatientClinicalMedicine {
+  medicineId: string | null
+  name: string
+  dose: string
+  doseAmount: number | null
+  doseUnit: string
+  route: string
+  frequency: string
+  frequencyCode: string
+  duration: string
+  durationValue: number
+  durationUnit: string
+  date: string
+  signed: boolean
+}
+
+export interface ApiPatientLedgerEntry {
+  id: string
+  type: "ADVANCE_DEPOSIT"
+  admissionId: string
+  amount: number | string
+  paymentMethod: ApiPayment["paymentMethod"]
+  notes?: string | null
+  createdAt: string
+}
+
 export interface ApiDoctorProductivityReport { doctorId: string; doctorName: string; consultationCount: number }
 
 const otStatusMap: Record<string, OTStatus> = { SCHEDULED: "Scheduled", PRE_OP: "Pre-op", IN_PROGRESS: "In Progress", RECOVERY: "Recovery", COMPLETED: "Completed", CANCELLED: "Cancelled" }
