@@ -576,16 +576,30 @@ export const api = {
     if (date) qs.set("date", date)
     return apiRequest<ApiSurgery[]>(`/ot/surgeries?${qs.toString()}`)
   },
-  getSurgery: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}`),
+  getOTSummary: () => apiRequest<ApiOTSummary>("/ot/surgeries/summary"),
+  getSurgery: (id: string, _options?: unknown) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}`),
   listOTRooms: (includeInactive = false) => apiRequest<ApiOTRoom[]>(`/ot/rooms${includeInactive ? "?includeInactive=true" : ""}`),
   createOTRoom: (payload: ApiOTRoomInput) => apiRequest<ApiOTRoom>("/ot/rooms", { method: "POST", body: JSON.stringify(payload) }),
   updateOTRoom: (id: string, payload: ApiOTRoomInput) => apiRequest<ApiOTRoom>(`/ot/rooms/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteOTRoom: (id: string) => apiRequest<ApiOTRoom>(`/ot/rooms/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  checkSurgeryAvailability: (payload: ApiScheduleSurgeryInput) => {
+    const query = new URLSearchParams({
+      patientId: payload.patientId,
+      otRoomId: payload.otRoomId,
+      surgeonId: payload.surgeonId,
+      scheduledStart: payload.scheduledStart,
+      scheduledEnd: payload.scheduledEnd,
+      priority: payload.priority ?? "ELECTIVE",
+    })
+    return apiRequest<{ available: boolean; message?: string; surgeryType?: string; scheduledStart?: string }>(`/ot/surgeries/availability?${query.toString()}`)
+  },
   scheduleSurgery: (payload: ApiScheduleSurgeryInput) => apiRequest<ApiSurgery>("/ot/surgeries", { method: "POST", body: JSON.stringify(payload) }),
+  markSurgeryPreOp: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/pre-op`, { method: "POST" }),
   updateSurgeryChecklist: (id: string, patch: Record<string, boolean>) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/checklist`, { method: "PATCH", body: JSON.stringify(patch) }),
   startSurgery: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/start`, { method: "POST" }),
   moveSurgeryToRecovery: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/recovery`, { method: "POST" }),
   completeSurgery: (id: string, payload: { postOpNotes?: string; complications?: string } = {}) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/complete`, { method: "POST", body: JSON.stringify(payload) }),
+  postponeSurgery: (id: string, payload: { reason: string; scheduledStart: string; scheduledEnd: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/postpone`, { method: "POST", body: JSON.stringify(payload) }),
   cancelSurgery: (id: string, reason: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
   getReportsAppointmentStats: (from?: string, to?: string, departmentId?: string) => {
     const qs = new URLSearchParams()
@@ -1635,15 +1649,33 @@ export interface ApiSurgery {
   otRoomId: string
   surgeonId: string
   surgeon: { user: { name: string } }
+  assistantSurgeon?: { user: { name: string } } | null
   otRoom: { name: string }
   status: string
+  priority?: "ELECTIVE" | "URGENT" | "EMERGENCY"
+  anesthesiaType?: string | null
+  notes?: string | null
   preOpChecklistJson?: Record<string, boolean>
   actualStart?: string | null
   actualEnd?: string | null
 }
+export interface ApiOTSummary { todaysSurgeries: number; inProgress: number; completedToday: number; conflicts: number }
 export interface ApiOTRoom { id: string; name: string; isActive: boolean }
 export interface ApiOTRoomInput { name: string; isActive: boolean }
-export interface ApiScheduleSurgeryInput { patientId: string; otRoomId: string; surgeryType: string; surgeonId: string; scheduledStart: string; scheduledEnd: string; anesthetistId?: string }
+export interface ApiScheduleSurgeryInput {
+  patientId: string
+  otRoomId: string
+  surgeryType: string
+  surgeonId: string
+  scheduledStart: string
+  scheduledEnd: string
+  anesthetistId?: string
+  assistantSurgeonId?: string
+  priority?: "ELECTIVE" | "URGENT" | "EMERGENCY"
+  anesthesiaType?: string
+  notes?: string
+  preOpChecklist?: Record<string, boolean>
+}
 export interface ApiLowStockReport { medicineName: string; batchNumber: string; stockQuantity: number; reorderLevel: number }
 export interface ApiNearExpiryReport { medicineName: string; batchNumber: string; expiryDate: string; stockQuantity: number }
 export interface ApiPatientProfileData {
@@ -1764,6 +1796,9 @@ export function toSurgery(surgery: ApiSurgery): Surgery {
   return {
     id: surgery.id, mrNumber: surgery.patient.mrNumber ?? "", patientName: `${surgery.patient.firstName} ${surgery.patient.lastName}`.trim(),
     procedureName: surgery.surgeryType, surgeonId: surgery.surgeonId, surgeonName: surgery.surgeon.user.name,
+    assistantSurgeonName: surgery.assistantSurgeon?.user.name,
+    priority: surgery.priority === "EMERGENCY" ? "Emergency" : surgery.priority === "URGENT" ? "Urgent" : "Elective",
+    anesthesiaType: surgery.anesthesiaType ?? undefined, notes: surgery.notes ?? undefined,
     otRoom: surgery.otRoom.name, scheduledDate: start.toISOString().slice(0, 10),
     scheduledTime: start.toISOString().slice(11, 16), durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)),
     status: otStatusMap[surgery.status] ?? "Scheduled", preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
