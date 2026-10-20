@@ -17,6 +17,19 @@ export function getHospitalDateKey(): string {
   return `${part("year")}-${part("month")}-${part("day")}`
 }
 
+export function getLocalDateKey(d: Date = new Date()): string {
+  const year = d.getFullYear()
+  const month = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+export function formatWeekday(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(`${value}T12:00:00+05:00`)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleDateString("en-US", { weekday: "short", timeZone: HOSPITAL_TIMEZONE })
+}
+
 export function getHospitalDateKeyForTimestamp(timestamp: string): string {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return timestamp.slice(0, 10)

@@ -137,7 +137,7 @@ export default function PatientProfile() {
     setStartingConsultation(true)
     try {
       const started = await api.startConsultation(eligibleAppointment.id)
-      dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: started.id, status: started.status })
+      dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: started.id, status: "In Consultation" })
       navigate(`/dashboard/doctor/consultation/${started.id}?mr=${encodeURIComponent(patient!.mrNumber)}`)
     } catch (cause) {
       setProfileError(cause instanceof Error ? cause.message : "Unable to start the selected appointment.")

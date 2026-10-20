@@ -257,20 +257,24 @@ export function ConfirmDialog({
   description,
   confirmLabel = "Confirm",
   destructive,
+  confirmDisabled = false,
   requireReason,
   reasonLabel = "Reason",
   reasonPlaceholder = "Add a short reason…",
+  children,
 }: {
   open: boolean
   onClose: () => void
   onConfirm: (reason?: string) => void
   title: string
   description: string
-  confirmLabel?: string
+  confirmLabel?: React.ReactNode
   destructive?: boolean
+  confirmDisabled?: boolean
   requireReason?: boolean
   reasonLabel?: string
   reasonPlaceholder?: string
+  children?: React.ReactNode
 }) {
   const [reason, setReason] = React.useState("")
 
@@ -293,6 +297,7 @@ export function ConfirmDialog({
           )}
           <p className="text-sm text-[var(--cp-ink-soft)]">{description}</p>
         </div>
+        {children}
         {requireReason && (
           <div>
             <label className="mb-1.5 block text-sm font-medium text-[var(--cp-ink)]">{reasonLabel}</label>
@@ -309,7 +314,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "emergency" : "primary"}
             size="sm"
-            disabled={disabled}
+            disabled={disabled || confirmDisabled}
             onClick={() => onConfirm(requireReason ? reason.trim() : undefined)}
           >
             {confirmLabel}

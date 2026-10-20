@@ -293,6 +293,8 @@ export interface Bed {
   patientName?: string
   doctorName?: string
   admittedAt?: string
+  depositPending?: boolean
+  roundDoneToday?: boolean
 }
 
 export type AdmissionStatus = "Admitted" | "Discharged" | "Transferred Out"
@@ -335,7 +337,7 @@ export interface TransferRecord {
   by: string
 }
 
-export type OTStatus = "Scheduled" | "Pre-op" | "In Progress" | "Recovery" | "Completed" | "Cancelled"
+export type OTStatus = "Scheduled" | "Pre-op" | "In Progress" | "Recovery" | "Completed" | "Cancelled" | "Postponed"
 
 export interface ChecklistItem {
   id: string
@@ -348,6 +350,17 @@ export interface OTActivityEntry {
   action: string
   by: string
   at: string
+}
+
+export interface SurgeryStatusEvent {
+  id: string
+  surgeryId: string
+  fromStatus?: string | null
+  toStatus: string
+  changedBy: string
+  actorName: string
+  reason?: string | null
+  createdAt: string
 }
 
 export interface Surgery {
@@ -368,6 +381,12 @@ export interface Surgery {
   notes?: string
   preOpChecklist: ChecklistItem[]
   activityLog: OTActivityEntry[]
+  intraoperativeNotes?: string | null
+  outcomeNotes?: string | null
+  postOpNotes?: string | null
+  emergencyOverrideReason?: string | null
+  postponeReason?: string | null
+  statusEvents?: SurgeryStatusEvent[]
 }
 
 export type AuditActionType = string

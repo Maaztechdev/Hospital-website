@@ -416,7 +416,14 @@ export const api = {
   addMedicineBatch: (payload: ApiAddBatchInput) => apiRequest<ApiMedicineBatch>("/pharmacy/batches", { method: "POST", body: JSON.stringify(payload) }),
   stockIn: (payload: ApiStockInInput) => apiRequest<ApiMedicineBatch>("/pharmacy/stock-in", { method: "POST", body: JSON.stringify(payload) }),
   dispense: (payload: ApiDispenseInput) => apiRequest<ApiPrescriptionItem>("/pharmacy/dispense", { method: "POST", body: JSON.stringify(payload) }),
-  createPharmacySale: (payload: ApiCreatePharmacySaleInput) => apiRequest<ApiPharmacySale>("/pharmacy/sales", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload) }),
+  dispensePrescription: (prescriptionId: string, payload: { items: Array<{ prescriptionItemId: string; quantity: number }> }) =>
+    apiRequest<{ prescription: { id: string; status: "DISPENSED" }; sale: ApiPharmacySale }>(`/pharmacy/prescriptions/${encodeURIComponent(prescriptionId)}/dispense`, { method: "POST", body: JSON.stringify(payload) }),
+  createPharmacySale: (payload: ApiCreatePharmacySaleInput, approvalToken?: string, adminPin?: string) => {
+    const headers: Record<string, string> = { "Idempotency-Key": crypto.randomUUID() }
+    if (approvalToken) headers["X-Discount-Approval-Token"] = approvalToken
+    if (adminPin) headers["X-Discount-Approval-Pin"] = adminPin
+    return apiRequest<ApiPharmacySale>("/pharmacy/sales", { method: "POST", headers, body: JSON.stringify(payload) })
+  },
   getPharmacySaleInvoice: (id: string) => apiRequest<ApiInvoice>(`/pharmacy/sales/${encodeURIComponent(id)}/invoice`),
   returnStock: (payload: ApiReturnStockInput) => apiRequest<ApiMedicineBatch>("/pharmacy/return", { method: "POST", body: JSON.stringify(payload) }),
   adjustStock: (payload: ApiAdjustStockInput) => apiRequest<ApiMedicineBatch>("/pharmacy/adjust", { method: "POST", body: JSON.stringify(payload) }),
@@ -480,7 +487,7 @@ export const api = {
   getPharmacyLedger: (accountId: string, page = 1, limit = 50) => apiRequest<ApiPharmacyLedger>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}?page=${page}&limit=${limit}`),
   recordPharmacyLedgerPayment: (accountId: string, payload: ApiPharmacyLedgerPaymentInput) => apiRequest<{ entry: ApiPharmacyLedgerEntry; balance: number }>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}/payments`, { method: "POST", body: JSON.stringify(payload) }),
   adjustPharmacyLedger: (accountId: string, payload: ApiPharmacyLedgerAdjustmentInput) => apiRequest<{ entry: ApiPharmacyLedgerEntry; balance: number }>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}/adjustments`, { method: "POST", body: JSON.stringify(payload) }),
-  listPrescriptions: (status?: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID") => apiRequest<ApiPrescription[]>(`/prescriptions?limit=100${status ? `&status=${status}` : ""}`),
+  listPrescriptions: (status?: ApiPrescription["status"]) => apiRequest<ApiPrescription[]>(`/prescriptions?limit=100${status ? `&status=${status}` : ""}`),
   getPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}`),
   createPrescription: (payload: ApiCreatePrescriptionInput) => apiRequest<ApiPrescription>("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
   signPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/sign`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
@@ -604,8 +611,8 @@ export const api = {
   scheduleSurgery: (payload: ApiScheduleSurgeryInput) => apiRequest<ApiSurgery>("/ot/surgeries", { method: "POST", body: JSON.stringify(payload) }),
   markSurgeryPreOp: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/pre-op`, { method: "POST" }),
   updateSurgeryChecklist: (id: string, patch: Record<string, boolean>) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/checklist`, { method: "PATCH", body: JSON.stringify(patch) }),
-  startSurgery: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/start`, { method: "POST" }),
-  moveSurgeryToRecovery: (id: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/recovery`, { method: "POST" }),
+  startSurgery: (id: string, payload?: { emergencyOverrideReason?: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/start`, { method: "POST", body: payload ? JSON.stringify(payload) : undefined }),
+  moveSurgeryToRecovery: (id: string, payload?: { intraoperativeNotes?: string; outcomeNotes?: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/recovery`, { method: "POST", body: payload ? JSON.stringify(payload) : undefined }),
   completeSurgery: (id: string, payload: { postOpNotes?: string; complications?: string } = {}) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/complete`, { method: "POST", body: JSON.stringify(payload) }),
   postponeSurgery: (id: string, payload: { reason: string; scheduledStart: string; scheduledEnd: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/postpone`, { method: "POST", body: JSON.stringify(payload) }),
   cancelSurgery: (id: string, reason: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
@@ -641,6 +648,8 @@ export interface ApiStaffProfile {
   qualification?: string | null
   specialization?: string | null
   registrationNumber?: string | null
+  pmdcRegistrationNo?: string | null
+  phcRegistrationNo?: string | null
   signatureUrl?: string | null
   stampUrl?: string | null
   consultationFee?: number | string | null
@@ -1397,6 +1406,8 @@ export interface ApiMedicineBatch {
   stockQuantity: number
   reorderLevel: number
   isActive: boolean
+  supplierId?: string | null
+  supplier?: { id: string; name: string; phone?: string | null; email?: string | null } | null
 }
 
 export interface ApiMedicine {
@@ -1404,12 +1415,34 @@ export interface ApiMedicine {
   name: string
   genericName?: string | null
   strength?: string | null
+  form?: string | null
+  barcode?: string | null
+  unitType?: "TABLET" | "CAPSULE" | "SYRUP" | "INJECTION" | "STRIP" | string
+  manufacturer?: string | null
   categoryId?: string | null
   category?: ApiMedicineCategory | null
+  isActive?: boolean
   batches: ApiMedicineBatch[]
 }
 
-export interface ApiCreateMedicineInput { name: string; genericName?: string; strength?: string; form?: string; categoryId?: string }
+export interface ApiCreateMedicineInput {
+  name: string
+  genericName?: string
+  barcode?: string | null
+  strength?: string
+  form?: string
+  unitType?: "TABLET" | "CAPSULE" | "SYRUP" | "INJECTION" | "STRIP" | string
+  manufacturer?: string
+  categoryId?: string
+  initialBatch?: {
+    batchNumber: string
+    expiryDate: string
+    purchasePrice: number
+    sellingPrice: number
+    stockQuantity?: number
+    reorderLevel?: number
+  }
+}
 export interface ApiAddBatchInput {
   medicineId: string
   batchNumber: string
@@ -1419,14 +1452,30 @@ export interface ApiAddBatchInput {
   stockQuantity: number
   reorderLevel?: number
 }
-export interface ApiStockInInput { batchId: string; quantity: number; reason?: string }
+export interface ApiStockInInput {
+  batchId?: string
+  medicineId?: string
+  batchNumber?: string
+  expiryDate?: string
+  quantity: number
+  purchasePrice?: number
+  sellingPrice?: number
+  reorderLevel?: number
+  supplierName?: string
+  invoiceReference?: string
+  reason?: string
+}
 export interface ApiDispenseInput { prescriptionItemId: string; quantity: number }
 export interface ApiCreatePharmacySaleInput {
   items: Array<{ medicineId: string; quantity: number; unitPrice?: number; discount: number }>
   tax: number
-  paymentMethod: ApiPayment["paymentMethod"]
+  paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"
+  paidNow?: number
+  paidNowMethod?: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET"
+  patientId?: string
   customerName?: string
   customerPhone?: string
+  discountReason?: string
 }
 export interface ApiPharmacySaleItem { id: string; medicineId: string; batchId: string; quantity: number; unitPrice: number | string; discount: number | string; subtotal: number | string; medicine: { name: string }; batch: ApiMedicineBatch }
 export interface ApiPharmacySale { id: string; cashierId?: string; cashier: { id: string; name: string }; totalAmount: number | string; subtotal?: number | string; discountAmount?: number | string; taxAmount?: number | string; paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"; customerName?: string | null; customerPhone?: string | null; items: ApiPharmacySaleItem[]; invoice: ApiInvoice }
@@ -1652,12 +1701,15 @@ export interface ApiWriteOffInput { batchId: string; quantity: number; type: "DA
 
 export interface ApiStockMovement {
   id: string
-  movementType: "IN" | "OUT" | "ADJUSTMENT" | "RETURN" | "EXPIRED" | "DAMAGED"
+  movementType: "IN" | "OUT" | "ADJUSTMENT" | "RETURN" | "EXPIRED" | "DAMAGED" | "VOID"
   quantity: number
   reason?: string | null
   createdAt: string
-  batch: { medicineId: string; medicine: { name: string } }
-  createdByUser?: { name: string } | null
+  invoiceReference?: string | null
+  batch: { id?: string; medicineId: string; batchNumber?: string; medicine: { id?: string; name: string } }
+  createdByUser?: { id?: string; name: string } | null
+  invoice?: { invoiceNumber: string } | null
+  patient?: { name: string; mrNumber: string } | null
 }
 
 export interface ApiPrescriptionItem {
@@ -1684,7 +1736,7 @@ export interface ApiPrescription {
   consultationId: string
   patientId: string
   doctorId: string
-  status: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID"
+  status: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID" | "DISPENSED"
   createdAt: string
   signedAt?: string | null
   items: ApiPrescriptionItem[]
@@ -1701,7 +1753,7 @@ export interface ApiPrescription {
   patientGender?: "MALE" | "FEMALE" | "OTHER" | null
   patientWeight?: string | null
   configurationSnapshot?: Record<string, unknown> | null
-  patient?: { firstName: string; lastName: string }
+  patient?: { firstName: string; lastName: string; mrNumber?: string; phone?: string | null }
   doctor?: { user: { name: string } }
 }
 
