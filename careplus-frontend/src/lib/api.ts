@@ -405,6 +405,7 @@ export const api = {
   listPharmacyCategories: () => apiRequest<ApiMedicineCategory[]>('/pharmacy/categories'),
   createMedicine: (payload: ApiCreateMedicineInput) => apiRequest<ApiMedicine>("/pharmacy/medicines", { method: "POST", body: JSON.stringify(payload) }),
   updateMedicine: (id: string, payload: ApiCreateMedicineInput) => apiRequest<ApiMedicine>(`/pharmacy/medicines/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  archiveMedicine: (id: string) => apiRequest<null>(`/pharmacy/medicines/${encodeURIComponent(id)}`, { method: "DELETE" }),
   addMedicineBatch: (payload: ApiAddBatchInput) => apiRequest<ApiMedicineBatch>("/pharmacy/batches", { method: "POST", body: JSON.stringify(payload) }),
   stockIn: (payload: ApiStockInInput) => apiRequest<ApiMedicineBatch>("/pharmacy/stock-in", { method: "POST", body: JSON.stringify(payload) }),
   dispense: (payload: ApiDispenseInput) => apiRequest<ApiPrescriptionItem>("/pharmacy/dispense", { method: "POST", body: JSON.stringify(payload) }),
@@ -414,6 +415,64 @@ export const api = {
   adjustStock: (payload: ApiAdjustStockInput) => apiRequest<ApiMedicineBatch>("/pharmacy/adjust", { method: "POST", body: JSON.stringify(payload) }),
   writeOffStock: (payload: ApiWriteOffInput) => apiRequest<ApiMedicineBatch>("/pharmacy/write-off", { method: "POST", body: JSON.stringify(payload) }),
   listStockMovements: (medicineId?: string) => apiRequest<ApiStockMovement[]>(`/pharmacy/stock-movements?limit=200${medicineId ? `&medicineId=${encodeURIComponent(medicineId)}` : ""}`),
+  getPharmacyOverview: () => apiRequest<ApiPharmacyOverview>("/pharmacy/overview"),
+  getPharmacyReports: (params: ApiPharmacyReportParams = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") query.set(key, String(value))
+    }
+    return apiRequest<ApiPharmacyReports>(`/pharmacy/reports${query.size ? `?${query.toString()}` : ""}`)
+  },
+  getPharmacySettings: () => apiRequest<ApiPharmacySettings>("/pharmacy/settings"),
+  updatePharmacySettings: (payload: ApiPharmacySettingsInput) => apiRequest<ApiPharmacySettings>("/pharmacy/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  updatePharmacyAdminPin: (payload: { newPin: string; currentPin?: string } | string) => {
+    const body = typeof payload === "string" ? { newPin: payload } : payload
+    return apiRequest<{ message: string }>("/pharmacy/settings/admin-pin", { method: "PUT", body: JSON.stringify(body) })
+  },
+  uploadPharmacyLogo: (file: File) => {
+    const body = new FormData()
+    body.append("file", file)
+    return apiRequest<{ logoUrl: string }>("/pharmacy/settings/logo", { method: "POST", body })
+  },
+  listPharmacyInvoices: (params: { search?: string; from?: string; to?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") query.set(key, String(value))
+    return apiRequest<{ items: ApiPharmacySale[]; pagination: { page: number; limit: number; total: number } }>(`/pharmacy/invoices${query.size ? `?${query.toString()}` : ""}`)
+  },
+  getPharmacyInvoice: (id: string) => apiRequest<ApiPharmacyInvoice>(`/pharmacy/invoices/${encodeURIComponent(id)}`),
+  voidPharmacySale: (id: string, reason: string, adminPin?: string) =>
+    apiRequest<{ adjustment: ApiPharmacySaleAdjustment }>(`/pharmacy/invoices/${encodeURIComponent(id)}/void`, {
+      method: "POST",
+      body: JSON.stringify({ reason, adminPin }),
+    }),
+  returnPharmacySale: (id: string, payload: ApiPharmacySaleReturnInput, adminPin?: string) =>
+    apiRequest<{ adjustment: ApiPharmacySaleAdjustment }>(`/pharmacy/invoices/${encodeURIComponent(id)}/returns`, {
+      method: "POST",
+      body: JSON.stringify({ ...payload, adminPin }),
+    }),
+  listPharmacySaleAdjustments: (params: { from?: string; to?: string; type?: "VOID" | "RETURN"; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") query.set(key, String(value))
+    return apiRequest<{ items: ApiPharmacySaleAdjustment[]; pagination: { page: number; limit: number; total: number } }>(`/pharmacy/sale-adjustments${query.size ? `?${query.toString()}` : ""}`)
+  },
+  listPharmacyDiscountAudits: (params: { from?: string; to?: string; cashier?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") query.set(key, String(value))
+    return apiRequest<{
+      items: ApiPharmacyDiscountAudit[]
+      totalDiscountAmount: number
+      pagination: { page: number; limit: number; total: number }
+    }>(`/pharmacy/discount-audits${query.size ? `?${query.toString()}` : ""}`)
+  },
+  listPharmacyLedgerAccounts: (params: { search?: string; type?: "RECEIVABLE" | "PAYABLE"; patientId?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") query.set(key, String(value))
+    return apiRequest<ApiPharmacyLedgerAccountList>(`/pharmacy/khata/accounts${query.size ? `?${query.toString()}` : ""}`)
+  },
+  createPharmacyLedgerAccount: (payload: ApiCreatePharmacyLedgerAccountInput) => apiRequest<ApiPharmacyLedgerAccount>("/pharmacy/khata/accounts", { method: "POST", body: JSON.stringify(payload) }),
+  getPharmacyLedger: (accountId: string, page = 1, limit = 50) => apiRequest<ApiPharmacyLedger>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}?page=${page}&limit=${limit}`),
+  recordPharmacyLedgerPayment: (accountId: string, payload: ApiPharmacyLedgerPaymentInput) => apiRequest<{ entry: ApiPharmacyLedgerEntry; balance: number }>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}/payments`, { method: "POST", body: JSON.stringify(payload) }),
+  adjustPharmacyLedger: (accountId: string, payload: ApiPharmacyLedgerAdjustmentInput) => apiRequest<{ entry: ApiPharmacyLedgerEntry; balance: number }>(`/pharmacy/khata/accounts/${encodeURIComponent(accountId)}/adjustments`, { method: "POST", body: JSON.stringify(payload) }),
   listPrescriptions: (status?: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID") => apiRequest<ApiPrescription[]>(`/prescriptions?limit=100${status ? `&status=${status}` : ""}`),
   getPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}`),
   createPrescription: (payload: ApiCreatePrescriptionInput) => apiRequest<ApiPrescription>("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
@@ -504,7 +563,7 @@ export const api = {
     const qs = new URLSearchParams()
     if (from) qs.set("from", from)
     if (to) qs.set("to", to)
-    return apiRequest<{ invoiceCount: number; totalBilled: number; totalCollected: number; totalOutstanding: number }>(`/reports/revenue-summary${qs.toString() ? `?${qs.toString()}` : ""}`)
+    return apiRequest<{ invoiceCount: number; totalBilled: number; totalCollected: number; totalOutstanding: number; discountsGiven: number }>(`/reports/revenue-summary${qs.toString() ? `?${qs.toString()}` : ""}`)
   },
   getReportsRevenueTrend: (from?: string, to?: string) => {
     const qs = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()
@@ -1211,6 +1270,9 @@ export interface ApiInvoice {
   patient?: { id: string; mrNumber: string; firstName: string; lastName: string } | null
   status: "DRAFT" | "FINALIZED" | "PAID" | "PARTIAL" | "UNPAID" | "VOID"
   grandTotal: number | string
+  subtotal?: number | string
+  discountAmount?: number | string
+  taxAmount?: number | string
   paidAmount: number | string
   balanceAmount: number | string
   voidReason?: string | null
@@ -1277,7 +1339,193 @@ export interface ApiCreatePharmacySaleInput {
   customerPhone?: string
 }
 export interface ApiPharmacySaleItem { id: string; medicineId: string; batchId: string; quantity: number; unitPrice: number | string; discount: number | string; subtotal: number | string; medicine: { name: string }; batch: ApiMedicineBatch }
-export interface ApiPharmacySale { id: string; cashierId?: string; totalAmount: number | string; paymentMethod: ApiPayment["paymentMethod"]; customerName?: string | null; customerPhone?: string | null; items: ApiPharmacySaleItem[]; invoice: ApiInvoice }
+export interface ApiPharmacySale { id: string; cashierId?: string; cashier: { id: string; name: string }; totalAmount: number | string; subtotal?: number | string; discountAmount?: number | string; taxAmount?: number | string; paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"; customerName?: string | null; customerPhone?: string | null; items: ApiPharmacySaleItem[]; invoice: ApiInvoice }
+
+export interface ApiPharmacySettingsInput {
+  name: string
+  address: string
+  phone: string
+  currency: "PKR"
+  defaultReceiptFormat: "a4" | "receipt"
+  cashierMaxDiscountPercent: number
+  lossAlertThreshold: number
+  defaultLowStockLevel: number
+}
+
+export interface ApiPharmacySettings extends ApiPharmacySettingsInput {
+  logoUrl: string | null
+  adminPinConfigured: boolean
+  lastBackupAt: string | null
+}
+
+export interface ApiPharmacySaleAdjustmentItem {
+  id: string
+  saleItemId: string
+  batchId: string
+  quantity: number
+  returnedToStock: boolean
+  saleItem?: { medicine: { name: string } }
+}
+
+export interface ApiPharmacySaleAdjustment {
+  id: string
+  saleId: string
+  invoiceId: string
+  type: "VOID" | "RETURN"
+  reason: string
+  refundAmount: number | string
+  createdAt: string
+  invoice: { id: string; invoiceNumber: string }
+  sale?: { customerName?: string | null; customerPhone?: string | null }
+  actor: { id: string; name: string }
+  items: ApiPharmacySaleAdjustmentItem[]
+}
+
+export interface ApiPharmacyInvoice extends ApiInvoice {
+  pharmacySale: ApiPharmacySale & {
+    dispensedBy: Array<{ id: string; name: string }>
+    adjustments: ApiPharmacySaleAdjustment[]
+  }
+}
+
+export interface ApiPharmacySaleReturnInput {
+  reason: string
+  items: Array<{ saleItemId: string; quantity: number; returnToStock: boolean }>
+}
+
+export interface ApiCreatePharmacyLedgerAccountInput {
+  type: "RECEIVABLE" | "PAYABLE"
+  patientId?: string
+  customerName?: string
+  customerPhone?: string
+}
+
+export interface ApiPharmacyLedgerAccount {
+  id: string
+  type: "RECEIVABLE" | "PAYABLE"
+  patientId: string | null
+  customerName: string
+  customerPhone: string | null
+  createdAt: string
+  patient: Pick<ApiPatient, "id" | "mrNumber" | "firstName" | "lastName" | "phone"> | null
+  balance: number | string
+  lastActivity: ApiPharmacyLedgerEntry | null
+}
+
+export interface ApiPharmacyLedgerEntry {
+  id: string
+  accountId: string
+  invoiceId: string | null
+  type: "SALE_ON_CREDIT" | "PAYMENT_RECEIVED" | "PAYMENT_MADE" | "ADJUSTMENT"
+  amount: number | string
+  balanceAfter: number | string
+  paymentMethod: ApiPayment["paymentMethod"] | null
+  notes: string | null
+  createdBy: string
+  createdAt: string
+  creator?: { id: string; name: string }
+  invoice?: { id: string; invoiceNumber: string } | null
+}
+
+export interface ApiPharmacyLedgerAccountList {
+  items: ApiPharmacyLedgerAccount[]
+  pagination: ApiReportPagination
+  summary: { receivable: number; payable: number }
+}
+
+export interface ApiPharmacyLedger {
+  account: Omit<ApiPharmacyLedgerAccount, "balance" | "lastActivity">
+  balance: number
+  entries: ApiPharmacyLedgerEntry[]
+  pagination: ApiReportPagination
+}
+
+export interface ApiPharmacyLedgerPaymentInput {
+  amount: number
+  paymentMethod: ApiPayment["paymentMethod"]
+  notes?: string
+}
+
+export interface ApiPharmacyLedgerAdjustmentInput {
+  amount: number
+  notes: string
+}
+
+export interface ApiReportPagination {
+  page: number
+  limit: number
+  total: number
+  pages: number
+}
+
+export interface ApiPharmacyReportBatch {
+  medicineName: string
+  genericName: string | null
+  batchNumber: string
+  stockQuantity: number
+  reorderLevel: number
+  expiryDate: string
+}
+
+export interface ApiPharmacyReportParams {
+  period?: "today" | "yesterday" | "week" | "month" | "all" | "custom"
+  from?: string
+  to?: string
+  expiryDays?: number
+  limit?: number
+  categoriesPage?: number
+  topMedicinesPage?: number
+  lowStockPage?: number
+  expiringPage?: number
+  expiredPage?: number
+  cashiersPage?: number
+  paymentMethodsPage?: number
+}
+
+export interface ApiPharmacyReports {
+  period: NonNullable<ApiPharmacyReportParams["period"]>
+  dateRange: { from?: string; to?: string }
+  summary: {
+    totalSalesRevenue: number
+    transactions: number
+    discountsGiven: number
+    taxesCollected: number
+    returns: number
+    netRevenue: number
+    grossProfit: number
+  }
+  categories: { items: Array<{ name: string; quantity: number; revenue: number }>; pagination: ApiReportPagination }
+  topMedicines: { items: Array<{ id: string; name: string; genericName: string | null; quantity: number; revenue: number }>; pagination: ApiReportPagination }
+  lowStock: { items: ApiPharmacyReportBatch[]; pagination: ApiReportPagination }
+  expiringSoon: { items: ApiPharmacyReportBatch[]; pagination: ApiReportPagination; days: number }
+  expiredStock: { items: ApiPharmacyReportBatch[]; pagination: ApiReportPagination }
+  salesByCashier: { items: Array<{ id: string; name: string; transactions: number; revenue: number }>; pagination: ApiReportPagination }
+  salesByPaymentMethod: { items: Array<{ paymentMethod: string; transactions: number; revenue: number }>; pagination: ApiReportPagination }
+}
+
+export interface ApiPharmacyOverview {
+  today: { date: string; sales: number; transactions: number }
+  lowStock: {
+    count: number
+    items: Array<{ medicineId: string; medicineName: string; genericName: string | null; batchNumber: string; stockQuantity: number; reorderLevel: number }>
+  }
+  expiring: { count: number }
+  expired: { count: number }
+  inventoryValue: { cost: number; selling: number; units: number }
+  recentSales: Array<{ id: string; invoiceId: string; invoiceNumber: string; createdAt: string; itemCount: number; paymentMethod: string; amount: number }>
+}
+
+export interface ApiPharmacyDiscountAudit {
+  id: string
+  invoiceId: string
+  discountPercent: number | string
+  discountAmount: number | string
+  reason?: string | null
+  createdAt: string
+  invoice: { invoiceNumber: string }
+  cashier: { id: string; name: string }
+  approvingAdmin: { id: string; name: string } | null
+}
 export interface ApiCreatePrescriptionInput {
   consultationId: string
   padData?: {
@@ -1325,11 +1573,19 @@ export interface ApiStockMovement {
 export interface ApiPrescriptionItem {
   id: string
   medicineId?: string | null
+  medicine?: { genericName?: string | null } | null
+  isCatalogItem?: boolean
+  requiresPharmacistReview?: boolean
   medicineName: string
   dosage?: string
+  doseAmount?: number | null
+  doseUnit?: string | null
   route?: string
   frequency?: string
+  frequencyCode?: string | null
   durationDays?: number
+  durationValue?: number | null
+  durationUnit?: string | null
   instructions?: string | null
   quantityDispensed: number
 }
