@@ -186,7 +186,7 @@ export interface LabOrder {
   priority: Priority
   status: LabOrderStatus
   orderNumber?: string
-  sampleCollectedAt?: string
+  sampleCollectedAt?: string | null
   criticalResult?: boolean
   resultValue?: string
   resultUnit?: string
