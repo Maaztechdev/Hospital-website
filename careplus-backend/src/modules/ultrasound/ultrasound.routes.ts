@@ -46,7 +46,9 @@ const controller = {
   }),
   auditTrail: asyncHandler(async (req: Request, res: Response) => {
     const page = getPageParams(req, 50, 100);
-    const query = req.query as {
+    const { page: _page, limit: _limit, ...query } = req.query as {
+      page?: string;
+      limit?: string;
       from?: string;
       to?: string;
       userId?: string;
