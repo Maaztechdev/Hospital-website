@@ -199,7 +199,7 @@ async function notifySurgeryParticipants(
     message: `${surgery.surgeryType}: ${message}`,
     relatedEntityType: "Surgery",
     relatedEntityId: surgery.id,
-  }), tx));
+  })));
 }
 
 function mapStatusEvents(events: Array<{
