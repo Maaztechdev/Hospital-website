@@ -58,7 +58,37 @@ function usePrintAfterReady(ready: boolean) {
 }
 
 function Loading({ error }: { error: string | null }) {
-  return <main className="print-loading" role={error ? "alert" : "status"}>{error ?? "Preparing print document…"}</main>
+  return (
+    <main
+      className="flex min-h-[50vh] items-center justify-center bg-[var(--cp-bg,#f8fafc)] p-6 text-center font-sans print:hidden"
+      role={error ? "alert" : "status"}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-[var(--cp-border-soft,#e2e8f0)] bg-white p-6 shadow-sm">
+        {error ? (
+          <>
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600">
+              <span className="text-xl font-bold">!</span>
+            </div>
+            <h2 className="mb-1 text-base font-semibold text-[var(--cp-ink,#0f172a)]">Print Document Unavailable</h2>
+            <p className="mb-4 text-xs text-[var(--cp-ink-soft,#64748b)]">{error}</p>
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[var(--cp-primary,#1769AA)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--cp-primary-dark,#0F4C7A)]"
+            >
+              Go Back
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-3 border-[var(--cp-primary,#1769AA)] border-t-transparent" />
+            <h2 className="text-sm font-semibold text-[var(--cp-ink,#0f172a)]">Preparing print document…</h2>
+            <p className="mt-1 text-xs text-[var(--cp-ink-soft,#64748b)]">Please wait while document records are loaded.</p>
+          </>
+        )}
+      </div>
+    </main>
+  )
 }
 
 function DocumentLayout({
