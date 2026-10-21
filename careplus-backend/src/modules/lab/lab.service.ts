@@ -1243,10 +1243,12 @@ export const labService = {
         },
         include: { parameters: true },
       });
-      await tx.labResult.updateMany({
-        where: { labOrderId: id, supersededById: null, ...(previous ? { id: previous.id } : {}) },
-        data: { supersededById: created.id },
-      });
+      if (previous) {
+        await tx.labResult.update({
+          where: { id: previous.id },
+          data: { supersededById: created.id },
+        });
+      }
       await tx.labOrder.update({
         where: { id },
         data: {
