@@ -341,6 +341,7 @@ export default function PrintDocuments() {
   return <Routes>
     <Route path="patient-summary/:patientId" element={<PatientSummaryPrintPage />} />
     <Route path="discharge/:admissionId" element={<DischargePrintPage />} />
+    <Route path="discharge-summary/:admissionId" element={<DischargePrintPage />} />
     <Route path="prescription/:consultationId" element={<PrescriptionPrintPage />} />
     <Route path="*" element={<Loading error="Print document not found." />} />
   </Routes>

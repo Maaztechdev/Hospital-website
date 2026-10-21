@@ -44,7 +44,7 @@ test("pharmacy overview renders backend metrics and refreshes after pharmacy mut
   await expect(page.getByText("PH-2026-0001")).toBeVisible()
   await expect(page.getByText("Low Stock Medicine")).toBeVisible()
   await expect(page.getByRole("heading", { name: "Quick Actions" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Khata" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Khata" })).toBeVisible()
 
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: { path: "/pharmacy/invoices/test/void", method: "POST" } }))

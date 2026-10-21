@@ -85,10 +85,17 @@ export function formatDateTime(iso: string): string {
 
 export function formatTime(iso: string): string {
   if (!iso) return "—"
-  if (/^\d{2}:\d{2}(?::\d{2})?$/.test(iso)) return iso.slice(0, 5)
+  const timeOnly = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(iso)
+  if (timeOnly) {
+    const hours = Number(timeOnly[1])
+    const minutes = timeOnly[2]
+    const period = hours >= 12 ? "PM" : "AM"
+    const hour12 = hours % 12 === 0 ? 12 : hours % 12
+    return `${String(hour12).padStart(2, "0")}:${minutes} ${period}`
+  }
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: HOSPITAL_TIMEZONE })
+  return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: HOSPITAL_TIMEZONE })
 }
 
 export function formatTimeAgo(iso: string): string {

@@ -182,6 +182,10 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
     window.dispatchEvent(new CustomEvent("careplus:api-error", { detail: { message: error.message } }))
     throw error
   }
+  const method = (init.method ?? "GET").toUpperCase()
+  if (method !== "GET" && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: { path, method } }))
+  }
   return body.data as T
 }
 
@@ -1271,6 +1275,7 @@ export interface ApiConsultationVitalsInput {
   oxygen_saturation?: number
   respiratory_rate?: number
   height_cm?: number
+  critical_confirmed?: boolean
 }
 
 export interface ApiCreateConsultationInput {
@@ -1688,6 +1693,7 @@ export interface ApiCreatePrescriptionInput {
   }
   items: Array<{
     medicineId?: string
+    isCatalogItem?: boolean
     medicineName: string
     dosage?: string
     doseAmount?: number

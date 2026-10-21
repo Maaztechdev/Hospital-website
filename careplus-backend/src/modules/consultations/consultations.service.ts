@@ -100,6 +100,9 @@ export const consultationsService = {
           where: { id: appointment.consultation.id },
           data: { startedAt: appointment.consultation.startedAt ?? now },
         });
+        if (appointment.status === "CONFIRMED" || appointment.status === "WAITING") {
+          await tx.appointment.update({ where: { id: appointment.id }, data: { status: "IN_CONSULTATION" } });
+        }
         return { consultation, created: false };
       }
 
@@ -115,6 +118,9 @@ export const consultationsService = {
           startedAt: now,
         },
       });
+      if (appointment.status === "CONFIRMED" || appointment.status === "WAITING") {
+        await tx.appointment.update({ where: { id: appointment.id }, data: { status: "IN_CONSULTATION" } });
+      }
       return { consultation, created: true };
     });
 
@@ -185,6 +191,13 @@ export const consultationsService = {
         referral: input.referral,
       },
     });
+
+    if (appointment.status === "CONFIRMED" || appointment.status === "WAITING") {
+      await prisma.appointment.update({
+        where: { id: appointment.id },
+        data: { status: "IN_CONSULTATION" },
+      });
+    }
 
     await writeAuditLog({ userId: actor.sub, action: "CREATE", module: "consultations", entityType: "Consultation", entityId: consultation.id, newValues: consultation, req });
     return consultation;

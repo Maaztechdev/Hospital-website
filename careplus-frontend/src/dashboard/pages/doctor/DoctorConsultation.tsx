@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 import { api, apiAssetUrl, getAccessToken, toPatient, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
 import { useHospitalProfile } from "@/lib/hospitalProfile"
 import QRCode from "qrcode"
-import { getTemperatureRange, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "../../../../../careplus-backend/src/common/validation/vitals"
+import { getTemperatureRange, getCriticalVitals, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "../../../../../careplus-backend/src/common/validation/vitals"
 import { describeFrequency, getMedicationAllergyMatches, hasDuplicateMedicine, normalizeMedicineName, DOSE_UNITS, DURATION_UNITS, FREQUENCY_OPTIONS, ROUTE_OPTIONS } from "../../../../../careplus-backend/src/common/validation/prescription"
 
 const EMPTY_VITALS: VitalSigns = {
@@ -116,6 +116,21 @@ export default function DoctorConsultation() {
   const [addendumText, setAddendumText] = React.useState("")
   const [addendumOpen, setAddendumOpen] = React.useState(false)
   const [savingAddendum, setSavingAddendum] = React.useState(false)
+  const [criticalConfirmed, setCriticalConfirmed] = React.useState(false)
+  const criticalList = React.useMemo(() => {
+    const numeric = (val?: string) => val ? Number(val) : undefined
+    return getCriticalVitals({
+      bp_systolic: numeric(vitals.systolic),
+      bp_diastolic: numeric(vitals.diastolic),
+      temperature: numeric(vitals.temperature),
+      temperature_unit: vitals.temperature ? vitals.temperatureUnit : undefined,
+      pulse: numeric(vitals.pulse),
+      weight: numeric(vitals.weight),
+      oxygen_saturation: numeric(vitals.spo2),
+      respiratory_rate: numeric(vitals.respiratoryRate),
+      height_cm: numeric(vitals.heightCm),
+    }, patient?.age)
+  }, [vitals, patient?.age])
   const savedSnapshotRef = React.useRef("")
   const isDirtyRef = React.useRef(false)
   const saveDraftRef = React.useRef<((automatic?: boolean) => Promise<void>) | null>(null)
@@ -273,6 +288,10 @@ export default function DoctorConsultation() {
       if (!automatic) toast({ title: "Check vital signs", description: error, variant: "error" })
       return
     }
+    if (criticalList.length > 0 && !criticalConfirmed) {
+      if (!automatic) toast({ title: "Confirm critical vital values", description: `Critical vital values detected (${criticalList.map((c) => `${c.label} ${c.value}${c.unit}`).join(", ")}). Please confirm before saving.`, variant: "error" })
+      return
+    }
     const savedSnapshot = draftSnapshot
     try {
       const saved = remoteConsultation ? await api.updateConsultation(remoteConsultation.id, consultationPayload()) : await api.createConsultation(consultationPayload())
@@ -395,6 +414,7 @@ export default function DoctorConsultation() {
         oxygen_saturation: numeric(vitals.spo2),
         respiratory_rate: numeric(vitals.respiratoryRate),
         height_cm: numeric(vitals.heightCm),
+        critical_confirmed: criticalConfirmed,
       },
       diagnosis: diagnosis || undefined,
       findings: findings || undefined,
@@ -439,14 +459,14 @@ export default function DoctorConsultation() {
         confirmedOverrides.push(item.medicine)
       }
       setAllergyOverrides(confirmedOverrides)
-      const consultation = remoteConsultation ?? await api.createConsultation(consultationPayload())
-      if (!remoteConsultation) setRemoteConsultation(consultation)
+      const consultation = remoteConsultation ? await api.updateConsultation(remoteConsultation.id, consultationPayload()) : await api.createConsultation(consultationPayload())
+      setRemoteConsultation(consultation)
       await createLinkedOrders(consultation.id)
       const existingPrescription = remotePrescription ?? (await api.listPrescriptions()).find((item) => item.consultationId === consultation.id)
       const prescription = existingPrescription ?? await api.createPrescription({
         consultationId: consultation.id,
         padData: { visitNumber: appointment?.token?.toString(), visitDate: getHospitalDateKey(), visitTime: appointment?.time, relationship: "", patientAddress: patient!.address, patientContact: patient!.phone, patientAge: patient!.age, patientGender: patient!.gender.toUpperCase() as "MALE" | "FEMALE" | "OTHER", patientWeight: vitals.weight, vitals: { bp_systolic: vitals.systolic, bp_diastolic: vitals.diastolic, pulse: vitals.pulse, temperature: vitals.temperature, temperature_unit: vitals.temperatureUnit, respiratory_rate: vitals.respiratoryRate, weight: vitals.weight, oxygen_saturation: vitals.spo2, height_cm: vitals.heightCm }, allergies: patient!.allergies.join(", "), presentingComplaints: chiefComplaint, history: patient!.notes, findings, investigations: [...labRecs.map((id) => labTests.find((test) => test.id === id)?.testName ?? id), ...ultrasoundRecs].join(", "), refillNumber },
-        items: prescriptions.map((item) => ({ medicineId: item.medicineId, medicineName: item.medicine.trim(), doseAmount: Number(item.doseAmount), doseUnit: item.doseUnit!, route: item.route, frequencyCode: item.frequencyCode!, durationValue: Number(item.durationValue), durationUnit: item.durationUnit!, instructions: item.instructions?.trim() || undefined })),
+        items: prescriptions.map((item) => ({ medicineId: item.medicineId, isCatalogItem: Boolean(item.medicineId), medicineName: item.medicine.trim(), doseAmount: Number(item.doseAmount), doseUnit: item.doseUnit!, route: item.route, frequencyCode: item.frequencyCode!, durationValue: Number(item.durationValue), durationUnit: item.durationUnit!, instructions: item.instructions?.trim() || undefined })),
         allergyOverrides: confirmedOverrides,
       })
       const signedPrescription = prescription.status === "DRAFT" ? await api.signPrescription(prescription.id) : prescription
@@ -697,6 +717,26 @@ export default function DoctorConsultation() {
       <Card>
         <CardHeader><CardTitle>Vitals</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-4">
+          {criticalList.length > 0 && (
+            <div role="alert" className="col-span-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 sm:col-span-4">
+              <p className="font-semibold text-red-800">Critical vital values detected:</p>
+              <ul className="mt-1 list-inside list-disc text-xs text-red-700">
+                {criticalList.map((c) => (
+                  <li key={c.key}>Critical value: {c.label} {c.value}{c.unit}</li>
+                ))}
+              </ul>
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs font-medium text-red-900">
+                <input
+                  type="checkbox"
+                  autoComplete="off"
+                  checked={criticalConfirmed}
+                  onChange={(e) => setCriticalConfirmed(e.target.checked)}
+                  className="rounded border-red-400 text-red-600 focus:ring-red-500"
+                />
+                I confirm these values are correct
+              </label>
+            </div>
+          )}
           <div className="min-w-0">
             <Label className="text-xs" htmlFor="v-systolic">Systolic (mmHg)</Label>
             <Input id="v-systolic" type="number" inputMode="numeric" autoComplete="off" disabled={locked} value={vitals.systolic} onChange={(e) => setVitals((v) => ({ ...v, systolic: e.target.value }))} className="cp-tabular h-8 min-h-0 px-2 text-sm" aria-invalid={Boolean(vitalErrors.systolic)} />

@@ -1215,7 +1215,7 @@ export const labService = {
         SELECT "status" FROM "lab_orders" WHERE "id" = ${id} FOR UPDATE
       `;
       const lockedStatus = lockedOrders[0]?.status;
-      if (amendmentMode ? lockedStatus !== "VERIFIED" : lockedStatus !== "PROCESSING" && lockedStatus !== "COMPLETED") {
+      if (amendmentMode ? lockedStatus !== "VERIFIED" : lockedStatus !== "SAMPLE_COLLECTED" && lockedStatus !== "PROCESSING" && lockedStatus !== "COMPLETED") {
         throw new ConflictError(amendmentMode
           ? "Only a VERIFIED report can be amended"
           : `Cannot enter results while order status is ${lockedStatus ?? "missing"}`);
