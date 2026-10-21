@@ -693,7 +693,7 @@ export interface ApiRoomBedBatchInput {
   deleteBedIds: string[]
   addBeds: Array<{ wardId: string; roomNumber: string; bedNumbers: string[] }>
 }
-export interface ApiBedAvailability extends ApiBed { room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } }; admissions: Array<{ id: string; patient: { id: string; mrNumber: string; firstName: string; lastName: string }; attendingDoctor?: { user: { name: string } } | null; admissionDate: string }> }
+export interface ApiBedAvailability extends ApiBed { room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } }; admissions: Array<{ id: string; patient: { id: string; mrNumber: string; firstName: string; lastName: string }; attendingDoctor?: { user: { name: string } } | null; admissionDate: string; depositStatus?: "PENDING" | "PAID"; roundDoneToday?: boolean }> }
 export interface ApiDischargeDetails {
   diagnosis: string
   courseInHospital: string
@@ -2033,6 +2033,8 @@ export function toBed(bed: ApiBedAvailability): Bed {
     patientName: activeAdmission ? `${activeAdmission.patient.firstName} ${activeAdmission.patient.lastName}`.trim() : undefined,
     doctorName: activeAdmission?.attendingDoctor?.user.name,
     admittedAt: activeAdmission?.admissionDate,
+    depositPending: activeAdmission?.depositStatus === "PENDING",
+    roundDoneToday: activeAdmission?.roundDoneToday ?? false,
   }
 }
 
@@ -2054,7 +2056,7 @@ export function toAdmission(admission: ApiAdmission): Admission {
     status: admission.status === "ACTIVE" ? "Admitted" : admission.status === "DISCHARGED" ? "Discharged" : "Transferred Out",
     dischargeDate: admission.dischargeDate ?? undefined,
     dischargeSummary: admission.dischargeSummary ?? undefined,
-    outstandingBalance: 0,
+    outstandingBalance: Number(admission.outstandingBalance ?? 0),
   }
 }
 

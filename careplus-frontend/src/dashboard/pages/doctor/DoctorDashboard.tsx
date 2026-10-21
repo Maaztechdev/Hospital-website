@@ -1,14 +1,15 @@
-import { useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { Users, Hourglass, CheckCircle2, FlaskConical, CalendarClock, Stethoscope } from "lucide-react"
+import { Users, Hourglass, CheckCircle2, FlaskConical, CalendarClock, Stethoscope, BedDouble, OctagonAlert } from "lucide-react"
 import { StatCard } from "@/dashboard/components/StatCard"
 import { DataTable } from "@/dashboard/components/DataTable"
 import { StatusBadge, toneFor } from "@/dashboard/components/StatusBadge"
 import { DashboardPageHeader } from "@/dashboard/components/Layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 import { useDashboard } from "@/dashboard/store/DashboardContext"
 import { getHospitalDateKey } from "@/dashboard/lib/format"
-import { api, type ApiError } from "@/lib/api"
+import { api, type ApiDoctorWardRoundToday, type ApiError } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
 
 export default function DoctorDashboard() {
@@ -25,6 +26,24 @@ export default function DoctorDashboard() {
   }, [refreshAppointments])
 
   const ownDoctor = doctors.find((d) => d.userId === currentUser?.id)
+  const [admittedPatients, setAdmittedPatients] = useState<ApiDoctorWardRoundToday[]>([])
+  const [admissionsLoading, setAdmissionsLoading] = useState(false)
+  const [admissionsError, setAdmissionsError] = useState("")
+
+  const loadAdmittedPatients = useCallback(async () => {
+    if (currentUser?.role !== "doctor") return
+    setAdmissionsLoading(true)
+    setAdmissionsError("")
+    try {
+      setAdmittedPatients(await api.getMyWardRoundsToday())
+    } catch (error) {
+      setAdmissionsError((error as ApiError).message)
+    } finally {
+      setAdmissionsLoading(false)
+    }
+  }, [currentUser?.role])
+
+  useEffect(() => { void loadAdmittedPatients() }, [loadAdmittedPatients])
 
   async function handleCallNext() {
     try {
@@ -46,6 +65,7 @@ export default function DoctorDashboard() {
   const waiting = todays.filter((a) => a.status === "Waiting")
   const completed = todays.filter((a) => a.status === "Done")
   const pendingLabs = labOrders.filter((l) => l.status !== "Verified")
+  const abnormalLabs = labOrders.filter((order) => order.status !== "Cancelled" && order.interpretation && order.interpretation !== "Normal")
   const followUpReminders = appointments.filter((appointment) => appointment.type === "Follow-up" && appointment.date >= today).length
 
   async function handleRequeue(a: typeof todays[number]) {
@@ -152,6 +172,33 @@ export default function DoctorDashboard() {
           />
         </CardContent>
       </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2"><BedDouble className="h-5 w-5 text-[var(--cp-primary)]" /><CardTitle>My Admitted Patients</CardTitle></CardHeader>
+          <CardContent className="grid gap-2 sm:grid-cols-2">
+            {admissionsLoading ? <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading admissions…</p>
+              : admissionsError ? <div role="alert" className="flex items-center justify-between gap-3 text-sm text-[var(--cp-critical)]"><span>{admissionsError}</span><Button size="sm" variant="outline" onClick={() => void loadAdmittedPatients()}>Retry</Button></div>
+              : admittedPatients.length ? admittedPatients.map((admission) => <div key={admission.id} className="rounded-lg border border-[var(--cp-border)] p-3">
+                <span className="block font-semibold">{admission.patient.firstName} {admission.patient.lastName}</span>
+                <span className="block text-xs text-[var(--cp-ink-soft)]">{admission.patient.mrNumber} · {admission.bed.ward}, Room {admission.bed.room}, Bed {admission.bed.bedNumber} · {admission.daysAdmitted === 0 ? "Today" : `${admission.daysAdmitted} day${admission.daysAdmitted === 1 ? "" : "s"} admitted`}</span>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${admission.roundDoneToday ? "bg-[var(--cp-success-light)] text-[var(--cp-success)]" : "bg-[var(--cp-warning-light)] text-[var(--cp-warning)]"}`}>{admission.roundDoneToday ? "Done today" : "Round pending"}</span>
+                  <Button size="sm" variant="outline" onClick={() => navigate(`/dashboard/ward/round/${admission.id}`)}>{admission.roundDoneToday ? "Open round" : "Start round"}</Button>
+                </div>
+              </div>)
+                : <p className="text-sm text-[var(--cp-ink-soft)]">No patients are currently admitted under your care.</p>}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2"><OctagonAlert className="h-5 w-5 text-[var(--cp-critical)]" /><CardTitle>Abnormal Lab Results</CardTitle></CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {abnormalLabs.length ? abnormalLabs.map((order) => <button key={order.id} type="button" onClick={() => navigate(`/dashboard/lab/${order.id}`)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cp-critical)]/40 bg-[var(--cp-critical-light)] p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cp-critical)]">
+              <span><span className="block font-semibold">{order.patientName} · {order.testName}</span><span className="text-xs text-[var(--cp-ink-soft)]">{order.mrNumber} · {[order.resultValue, order.resultUnit].filter(Boolean).join(" ") || "Result needs review"}</span></span><StatusBadge status={order.interpretation ?? "Abnormal"} />
+            </button>) : <p className="text-sm text-[var(--cp-ink-soft)]">No abnormal lab results need attention.</p>}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }

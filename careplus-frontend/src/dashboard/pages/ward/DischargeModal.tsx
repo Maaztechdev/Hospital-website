@@ -25,6 +25,7 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [done, setDone] = React.useState(false)
   const [attendingDoctorUserId, setAttendingDoctorUserId] = React.useState<string | null>(null)
+  const [liveBalance, setLiveBalance] = React.useState<number | null>(null)
 
   React.useEffect(() => {
     setDiagnosis("")
@@ -38,32 +39,44 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
     setConfirmOpen(false)
     setDone(false)
     setAttendingDoctorUserId(null)
+    setLiveBalance(null)
   }, [bed])
 
   if (!bed) return null
   const admission = admissionOverride ?? admissions.find((a) => a.id === bed.admissionId)
   if (!admission) return null
 
+  React.useEffect(() => {
+    if (admission?.id) {
+      api.getAdmission(admission.id).then((data) => {
+        setLiveBalance(Number(data.outstandingBalance ?? 0))
+      }).catch(() => {})
+    }
+  }, [admission?.id])
+
+  const effectiveBalance = liveBalance ?? admission.outstandingBalance
+
   const canDischarge = diagnosis.trim().length > 0
     && conditionAtDischarge.trim().length > 0
     && instructions.trim().length > 0
-    && (admission.outstandingBalance <= 0 || overrideBalance)
+    && (effectiveBalance <= 0 || overrideBalance)
 
   async function submit() {
     if (!admission) return
     try {
-    const detail = await api.getAdmission(admission.id)
-    setAttendingDoctorUserId(detail.attendingDoctor?.user.id ?? null)
-    await api.dischargeAdmission(admission.id, {
-      diagnosis: diagnosis.trim(),
-      courseInHospital: courseInHospital.trim(),
-      medications: medications.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
-      conditionAtDischarge: conditionAtDischarge.trim(),
-      ...(followUpDate ? { followUpDate } : {}),
-      referral: referral.trim(),
-      instructions: instructions.trim(),
-      confirmUnpaidBalance: admission.outstandingBalance > 0 && overrideBalance,
-    })
+      const detail = await api.getAdmission(admission.id)
+      setAttendingDoctorUserId(detail.attendingDoctor?.user.id ?? null)
+      const finalBalance = Number(detail.outstandingBalance ?? effectiveBalance ?? 0)
+      await api.dischargeAdmission(admission.id, {
+        diagnosis: diagnosis.trim(),
+        courseInHospital: courseInHospital.trim(),
+        medications: medications.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+        conditionAtDischarge: conditionAtDischarge.trim(),
+        ...(followUpDate ? { followUpDate } : {}),
+        referral: referral.trim(),
+        instructions: instructions.trim(),
+        confirmUnpaidBalance: finalBalance > 0 ? overrideBalance : (overrideBalance || undefined),
+      })
       await refreshWardState()
       toast({ title: "Patient discharged", description: `${admission.patientName} discharged from ${admission.bedNumber}.`, variant: "success" })
       setConfirmOpen(false)
@@ -110,11 +123,11 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
   return (
     <Modal open={open ?? !!bed} onClose={onClose} title="Discharge Patient" description={`${admission.patientName} — ${admission.bedNumber}, ${admission.ward}`} size="lg">
       <div className="flex flex-col gap-4">
-        {admission.outstandingBalance > 0 && (
+        {effectiveBalance > 0 && (
           <div className="flex items-start gap-3 rounded-xl border border-[var(--cp-warning)]/30 bg-[var(--cp-warning-light)] p-4">
             <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--cp-warning)]" />
             <div className="flex-1">
-              <p className="text-sm font-semibold text-[var(--cp-ink)]">Outstanding balance: {formatCurrency(admission.outstandingBalance)}</p>
+              <p className="text-sm font-semibold text-[var(--cp-ink)]">Outstanding balance: {formatCurrency(effectiveBalance)}</p>
               <p className="mt-0.5 text-xs text-[var(--cp-ink-soft)]">This patient has an unpaid balance. Settle it in Billing, or override to discharge with balance pending.</p>
               <label className="mt-2 flex items-center gap-2 text-xs font-medium text-[var(--cp-ink)]">
                 <input type="checkbox" checked={overrideBalance} onChange={(e) => setOverrideBalance(e.target.checked)} className="h-4 w-4 rounded border-[var(--cp-border-strong)]" />

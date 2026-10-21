@@ -5,8 +5,8 @@ export const ultrasoundTransitions: Record<UltrasoundOrderStatus, UltrasoundOrde
   ORDERED: ["SCHEDULED", "CANCELLED"],
   SCHEDULED: ["IN_PROGRESS", "CANCELLED"],
   IN_PROGRESS: ["REPORTED", "CANCELLED"],
-  REPORTED: ["VERIFIED", "CANCELLED"],
-  VERIFIED: ["DELIVERED", "CANCELLED"],
+  REPORTED: ["VERIFIED"],
+  VERIFIED: ["DELIVERED"],
   DELIVERED: [],
   CANCELLED: [],
 };

@@ -40,8 +40,6 @@ describe("ultrasound reporting validation", () => {
       ["ORDERED", "CANCELLED"],
       ["SCHEDULED", "CANCELLED"],
       ["IN_PROGRESS", "CANCELLED"],
-      ["REPORTED", "CANCELLED"],
-      ["VERIFIED", "CANCELLED"],
     ] as const;
     validTransitions.forEach(([from, to]) => expect(isUltrasoundTransitionAllowed(from, to)).toBe(true));
   });
@@ -52,6 +50,8 @@ describe("ultrasound reporting validation", () => {
       ["SCHEDULED", "REPORTED"],
       ["IN_PROGRESS", "VERIFIED"],
       ["REPORTED", "DELIVERED"],
+      ["REPORTED", "CANCELLED"],
+      ["VERIFIED", "CANCELLED"],
       ["DELIVERED", "CANCELLED"],
       ["CANCELLED", "ORDERED"],
     ] as const;

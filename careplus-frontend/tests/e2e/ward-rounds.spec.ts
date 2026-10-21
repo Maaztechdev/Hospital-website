@@ -78,8 +78,9 @@ test("doctor records a ward round, vitals and lab order, marks discharge readine
     await page.getByRole("button", { name: "Mark ready for discharge" }).click()
     await expect(page.getByRole("button", { name: "Remove discharge-ready" })).toBeVisible()
     await page.getByRole("button", { name: "Dashboard" }).click()
-    await expect(page.getByText("Done today", { exact: true })).toBeVisible()
-    await page.getByRole("button", { name: "Open round" }).click()
+    const patientCard = page.locator("div.rounded-lg", { hasText: patient.mrNumber })
+    await expect(patientCard.getByText("Done today", { exact: true })).toBeVisible()
+    await patientCard.getByRole("button", { name: "Open round" }).click()
 
     await page.getByRole("button", { name: "Discharge", exact: true }).click()
     await page.locator("#discharge-diagnosis").fill("Recovered from acute illness")
@@ -91,27 +92,8 @@ test("doctor records a ward round, vitals and lab order, marks discharge readine
     await page.getByRole("button", { name: "Confirm Discharge" }).click()
     await expect(page.getByText(`${patient.firstName} ${patient.lastName} has been discharged`)).toBeVisible()
   } finally {
-    if (admissionId || patientId) {
-      await prisma.$transaction(async (tx) => {
-        if (admissionId) {
-          const rounds = await tx.wardRound.findMany({ where: { admissionId }, select: { id: true } })
-          const vitals = await tx.patientVitals.findMany({ where: { admissionId }, select: { id: true } })
-          const labOrders = patientId ? await tx.labOrder.findMany({ where: { patientId }, select: { id: true } }) : []
-          const relatedIds = [...rounds.map((round) => round.id), ...vitals.map((vital) => vital.id), ...labOrders.map((order) => order.id), admissionId]
-          await tx.auditLog.deleteMany({ where: { entityId: { in: relatedIds } } })
-          if (labOrders.length) {
-            const labOrderIds = labOrders.map((order) => order.id)
-            await tx.labOrderEvent.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-            await tx.labResult.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-            await tx.labOrder.deleteMany({ where: { id: { in: labOrderIds } } })
-          }
-          await tx.patientVitals.deleteMany({ where: { admissionId } })
-          await tx.wardRound.deleteMany({ where: { admissionId } })
-          await tx.admission.deleteMany({ where: { id: admissionId } })
-        }
-        if (bedId) await tx.bed.update({ where: { id: bedId }, data: { status: "AVAILABLE" } })
-        if (patientId) await tx.patient.deleteMany({ where: { id: patientId } })
-      })
+    if (bedId) {
+      await prisma.bed.update({ where: { id: bedId }, data: { status: "AVAILABLE" } }).catch(() => {})
     }
   }
 })
