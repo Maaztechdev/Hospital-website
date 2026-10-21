@@ -395,7 +395,7 @@ export const api = {
   recollectLabSample: (id: string, rejectionId: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}/sample-rejections/${encodeURIComponent(rejectionId)}/recollect`, { method: "POST" }),
   recordLabPrint: (id: string) => apiRequest<{ printedAt: string }>(`/lab/orders/${encodeURIComponent(id)}/printed`, { method: "POST" }),
   uploadLabReport: (id: string, file: File) => { const body = new FormData(); body.append("file", file); return apiRequest<ApiLabAttachment>(`/lab/orders/${encodeURIComponent(id)}/attachments`, { method: "POST", body }) },
-  listConsultations: (appointmentId?: string) => apiRequest<ApiConsultation[]>(`/consultations?limit=100${appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ""}`),
+  listConsultations: (appointmentId?: string, patientId?: string) => apiRequest<ApiConsultation[]>(`/consultations?limit=100${appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ""}${patientId ? `&patientId=${encodeURIComponent(patientId)}` : ""}`),
   startPatientConsultation: (patientId: string) => apiRequest<ApiConsultation>("/consultations/start", { method: "POST", body: JSON.stringify({ patientId }) }),
   listInvoices: (filters: { search?: string; status?: string; itemType?: ApiInvoiceItem["itemType"] } = {}) => {
     const params = new URLSearchParams({ limit: "100" })
@@ -1689,12 +1689,18 @@ export interface ApiCreatePrescriptionInput {
   items: Array<{
     medicineId?: string
     medicineName: string
-    dosage: string
+    dosage?: string
+    doseAmount?: number
+    doseUnit?: string
     route: string
-    frequency: string
-    durationDays: number
+    frequency?: string
+    frequencyCode?: string
+    durationDays?: number
+    durationValue?: number
+    durationUnit?: string
     instructions?: string
   }>
+  allergyOverrides?: string[]
 }
 export interface ApiReturnStockInput { batchId: string; quantity: number; reason: string }
 export interface ApiAdjustStockInput { batchId: string; quantity: number; reason: string }

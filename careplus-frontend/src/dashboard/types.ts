@@ -139,13 +139,16 @@ export interface PrescriptionItem {
   medicineName?: string
   medicine: string
   genericName?: string
-  dosage: string
+  dosage?: string
+  legacyDosage?: string
   doseAmount?: string | number
   doseUnit?: string
   route: string
-  frequency: string
+  frequency?: string
+  legacyFrequency?: string
   frequencyCode?: string
-  duration: string
+  duration?: string
+  legacyDuration?: string
   durationDays?: number
   durationValue?: string | number
   durationUnit?: "days" | "weeks" | "months" | string
