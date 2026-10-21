@@ -109,7 +109,7 @@ router.post("/:id/mark-done", requireRole(["ADMIN", "DOCTOR"]), validate({ param
 
 router.post(
   "/:id/mark-no-show",
-  requireRole(["ADMIN", "RECEPTIONIST"]),
+  requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR"]),
   validate({ params: idParamSchema }),
   appointmentsController.markNoShow
 );

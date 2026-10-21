@@ -84,6 +84,8 @@ export default function OPDQueue() {
     } catch (error) { toast({ title: "Unable to requeue patient", description: (error as ApiError).message, variant: "error" }) }
   }
 
+  const ownDoctorId = currentUser?.role === "doctor" ? doctors.find((doctor) => doctor.userId === currentUser?.id)?.id : null
+
   return (
     <div className="flex flex-col gap-4">
       <DashboardPageHeader title="OPD Queue" />
@@ -132,9 +134,9 @@ export default function OPDQueue() {
                   {currentUser && ["admin", "receptionist", "doctor", "nurse"].includes(currentUser.role) && a.status === "Confirmed" && <button onClick={() => callNext(a)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--cp-accent)] px-2.5 py-1.5 text-xs font-semibold text-white hover:brightness-110"><PhoneCall className="h-3.5 w-3.5" /> Call Next</button>}
                   {currentUser && ["admin", "doctor"].includes(currentUser.role) && a.status !== "In Consultation" && <button onClick={() => startConsultation(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><PlayCircle className="h-3.5 w-3.5" /> Start</button>}
                   {currentUser && ["admin", "doctor"].includes(currentUser.role) && <button onClick={() => markDone(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><CheckCircle2 className="h-3.5 w-3.5" /> Done</button>}
-                  {currentUser && ["admin", "receptionist"].includes(currentUser.role) && <button onClick={() => skip(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><SkipForward className="h-3.5 w-3.5" /> Skip</button>}
+                  {currentUser && (["admin", "receptionist"].includes(currentUser.role) || (currentUser.role === "doctor" && a.status === "Waiting" && (!ownDoctorId || a.doctorId === ownDoctorId))) && <button onClick={() => skip(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><SkipForward className="h-3.5 w-3.5" /> Skip</button>}
                   {currentUser && ["admin", "receptionist"].includes(currentUser.role) && a.status === "Confirmed" && <button onClick={() => reschedule(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><RotateCcw className="h-3.5 w-3.5" /> Reschedule</button>}
-                  {currentUser && ["admin", "receptionist", "nurse"].includes(currentUser.role) && a.status === "Waiting" && <button onClick={() => requeue(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><RotateCcw className="h-3.5 w-3.5" /> Requeue</button>}
+                  {currentUser && (["admin", "receptionist", "nurse"].includes(currentUser.role) || (currentUser.role === "doctor" && (!ownDoctorId || a.doctorId === ownDoctorId))) && a.status === "Waiting" && <button onClick={() => requeue(a)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--cp-ink)] hover:bg-[var(--cp-primary-light)]"><RotateCcw className="h-3.5 w-3.5" /> Requeue</button>}
                 </div>
               </div>
             ))}

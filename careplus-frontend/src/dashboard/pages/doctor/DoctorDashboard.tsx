@@ -8,9 +8,12 @@ import { DashboardPageHeader } from "@/dashboard/components/Layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useDashboard } from "@/dashboard/store/DashboardContext"
 import { getHospitalDateKey } from "@/dashboard/lib/format"
+import { api, type ApiError } from "@/lib/api"
+import { useToast } from "@/hooks/use-toast"
 
 export default function DoctorDashboard() {
-  const { appointments, labOrders, currentUser, refreshAppointments } = useDashboard()
+  const { appointments, labOrders, currentUser, refreshAppointments, dispatch } = useDashboard()
+  const { toast } = useToast()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const prefillMR = params.get("mr")
@@ -27,6 +30,28 @@ export default function DoctorDashboard() {
   const completed = todays.filter((a) => a.status === "Done")
   const pendingLabs = labOrders.filter((l) => l.status !== "Verified")
   const followUpReminders = appointments.filter((appointment) => appointment.type === "Follow-up" && appointment.date >= today).length
+
+  async function handleRequeue(a: typeof todays[number]) {
+    try {
+      await api.requeue(a.id)
+      dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: a.id, status: "Confirmed" })
+      void refreshAppointments()
+      toast({ title: "Patient requeued", description: `${a.patientName} returned to confirmed queue.`, variant: "info" })
+    } catch (error) {
+      toast({ title: "Unable to requeue", description: (error as ApiError).message, variant: "error" })
+    }
+  }
+
+  async function handleNoShow(a: typeof todays[number]) {
+    try {
+      await api.markAppointmentNoShow(a.id)
+      dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: a.id, status: "No-show" })
+      void refreshAppointments()
+      toast({ title: "Marked No-show", description: `${a.patientName} marked as no-show.`, variant: "info" })
+    } catch (error) {
+      toast({ title: "Unable to mark no-show", description: (error as ApiError).message, variant: "error" })
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -67,12 +92,32 @@ export default function DoctorDashboard() {
               { key: "status", header: "Status", render: (a) => <StatusBadge status={a.status} /> },
               {
                 key: "action", header: "Action", render: (a) => (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); navigate(`/dashboard/doctor/consultation/${a.id}?mr=${a.mrNumber}`) }}
-                    className="rounded-lg border border-[var(--cp-border)] px-2.5 py-1 text-xs font-semibold text-[var(--cp-primary)] hover:bg-[var(--cp-primary-light)]"
-                  >
-                    Consult
-                  </button>
+                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      onClick={() => navigate(`/dashboard/doctor/consultation/${a.id}?mr=${a.mrNumber}`)}
+                      className="rounded-lg border border-[var(--cp-border)] px-2.5 py-1 text-xs font-semibold text-[var(--cp-primary)] hover:bg-[var(--cp-primary-light)]"
+                    >
+                      Consult
+                    </button>
+                    {a.status === "Waiting" && (
+                      <>
+                        <button
+                          onClick={() => void handleRequeue(a)}
+                          className="rounded-lg border border-[var(--cp-border)] px-2 py-1 text-xs font-semibold text-[var(--cp-ink-soft)] hover:bg-[var(--cp-bg)]"
+                          title="Requeue patient"
+                        >
+                          Requeue
+                        </button>
+                        <button
+                          onClick={() => void handleNoShow(a)}
+                          className="rounded-lg border border-[var(--cp-border)] px-2 py-1 text-xs font-semibold text-[var(--cp-critical)] hover:bg-[var(--cp-critical-light)]"
+                          title="Mark no-show"
+                        >
+                          No-show
+                        </button>
+                      </>
+                    )}
+                  </div>
                 ),
               },
             ]}

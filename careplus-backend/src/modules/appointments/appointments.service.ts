@@ -20,7 +20,7 @@ const HOSPITAL_TIMEZONE = "Asia/Karachi";
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   PENDING_APPROVAL: ["CONFIRMED", "CANCELLED", "EXPIRED"],
   CONFIRMED: ["WAITING", "CANCELLED", "NO_SHOW", "EXPIRED"],
-  WAITING: ["IN_CONSULTATION", "CANCELLED", "NO_SHOW", "EXPIRED"],
+  WAITING: ["IN_CONSULTATION", "CANCELLED", "NO_SHOW", "EXPIRED", "CONFIRMED"],
   IN_CONSULTATION: ["COMPLETED"],
   COMPLETED: [],
   CANCELLED: [],
@@ -491,6 +491,14 @@ export const appointmentsService = {
   },
 
   async markNoShow(actor: AccessTokenPayload, id: string, req?: Request) {
+    if (actor.role === "DOCTOR") {
+      const appt = await prisma.appointment.findUnique({ where: { id }, select: { status: true, doctorId: true } });
+      if (!appt) throw new NotFoundError("Appointment not found");
+      await assertDoctorOwns(actor, appt.doctorId);
+      if (appt.status !== "WAITING") {
+        throw new BadRequestError("Doctors can only mark no-show for appointments that are currently waiting");
+      }
+    }
     return this.transitionStatus(actor, id, "NO_SHOW", {}, req, "MARK_NO_SHOW");
   },
 
@@ -576,10 +584,22 @@ export const appointmentsService = {
     const appt = await prisma.appointment.findUnique({ where: { id } });
     if (!appt) throw new NotFoundError("Appointment not found");
     await assertDoctorOwns(actor, appt.doctorId);
+    if (actor.role === "DOCTOR" && appt.status !== "WAITING") {
+      throw new BadRequestError("Doctors can only requeue appointments that are currently waiting");
+    }
     assertAppointmentActionAllowed(appt.status, "REQUEUE");
     const actorId = actor.sub;
     const updated = await prisma.appointment.update({ where: { id }, data: { status: "CONFIRMED", waitingSince: null } });
-    await writeAuditLog({ userId: actorId, action: "STATUS_CHANGE", module: "opd-queue", entityType: "Appointment", entityId: id, newValues: { status: "CONFIRMED" }, req });
+    await writeAuditLog({
+      userId: actorId,
+      action: "STATUS_CHANGE",
+      module: "opd-queue",
+      entityType: "Appointment",
+      entityId: id,
+      oldValues: { status: appt.status },
+      newValues: { status: "CONFIRMED" },
+      req,
+    });
     return updated;
   },
 
