@@ -99,7 +99,12 @@ test("doctor records a ward round, vitals and lab order, marks discharge readine
           const labOrders = patientId ? await tx.labOrder.findMany({ where: { patientId }, select: { id: true } }) : []
           const relatedIds = [...rounds.map((round) => round.id), ...vitals.map((vital) => vital.id), ...labOrders.map((order) => order.id), admissionId]
           await tx.auditLog.deleteMany({ where: { entityId: { in: relatedIds } } })
-          if (labOrders.length) await tx.labOrder.deleteMany({ where: { id: { in: labOrders.map((order) => order.id) } } })
+          if (labOrders.length) {
+            const labOrderIds = labOrders.map((order) => order.id)
+            await tx.labOrderEvent.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+            await tx.labResult.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+            await tx.labOrder.deleteMany({ where: { id: { in: labOrderIds } } })
+          }
           await tx.patientVitals.deleteMany({ where: { admissionId } })
           await tx.wardRound.deleteMany({ where: { admissionId } })
           await tx.admission.deleteMany({ where: { id: admissionId } })

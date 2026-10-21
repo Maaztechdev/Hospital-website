@@ -29,6 +29,7 @@ async function findOrCreateAvailablePatient(request: APIRequestContext, headers:
         diagnosis: "Ward E2E cleanup",
         conditionAtDischarge: "Stable",
         instructions: "Test cleanup.",
+        confirmUnpaidBalance: true,
       },
     })
     expect(dischargeResponse.ok(), await dischargeResponse.text()).toBeTruthy()
@@ -122,6 +123,7 @@ test("ward admission transfer and discharge persist after reload", async ({ page
       diagnosis: "Ward round-trip diagnosis",
       conditionAtDischarge: "Stable",
       instructions: "Follow the discharge plan.",
+      confirmUnpaidBalance: true,
     },
   })
   expect(dischargeResponse.ok()).toBeTruthy()
@@ -217,6 +219,7 @@ test("cleaning bed can be made available, admitted, and reflected in dashboard c
           diagnosis: "Ward daily-rate cleanup",
           conditionAtDischarge: "Stable",
           instructions: "Test cleanup.",
+          confirmUnpaidBalance: true,
         },
       })
       expect(dischargeResponse.ok(), await dischargeResponse.text()).toBeTruthy()

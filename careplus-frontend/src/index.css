@@ -479,7 +479,7 @@
   html, body { width: auto !important; height: auto !important; margin: 0 !important; background: #fff !important; }
   body * { visibility: hidden !important; }
   #lab-report-print, #lab-report-print * { visibility: visible !important; }
-  #pharmacy-print-root, #confirmation-print, #invoice-print-root, .pharmacy-print-document, .invoice-print-document { display: none !important; }
+  #pharmacy-print-root, #confirmation-print, .pharmacy-print-document { display: none !important; }
   #lab-report-print {
     display: block !important;
     position: absolute !important;
@@ -545,7 +545,6 @@
 
   html, body { width: auto !important; height: auto !important; margin: 0 !important; background: #fff !important; }
   body * { visibility: hidden !important; }
-  body > *:not(#ultrasound-print-root) { display: none !important; }
   #ultrasound-print-root, #ultrasound-print-root * { visibility: visible !important; }
   #ultrasound-print-root {
     display: block !important;
@@ -561,7 +560,19 @@
     font: 9.5pt/1.4 Arial, Helvetica, sans-serif !important;
     box-shadow: none !important;
   }
-  #lab-report-print, #pharmacy-print-root, #confirmation-print, #invoice-print-root, .pharmacy-print-document, .invoice-print-document {
+  #invoice-print-root, #invoice-print-root * {
+    visibility: visible !important;
+  }
+  #invoice-print-root {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    color: #111 !important;
+    background: #fff !important;
+  }
+  #pharmacy-print-root, #confirmation-print, .pharmacy-print-document {
     display: none !important;
   }
 

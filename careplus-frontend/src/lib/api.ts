@@ -680,7 +680,7 @@ export interface ApiNotification {
 
 export type ApiBedStatus = "AVAILABLE" | "CLEANING" | "MAINTENANCE" | "RESERVED"
 export type ApiAdmissionStatus = "ACTIVE" | "DISCHARGED" | "TRANSFERRED"
-export type ApiAdmissionType = "EMERGENCY" | "PLANNED" | "REFERRAL"
+export type ApiAdmissionType = "EMERGENCY" | "PLANNED" | "REFERRAL" | "TRANSFER" | "DAY_CARE"
 export type ApiShiftType = "MORNING" | "EVENING" | "NIGHT"
 export type ApiWardType = "GENERAL" | "PRIVATE" | "ICU"
 export interface ApiWardInput { wardName: string; wardType?: ApiWardType; dailyRate: number; capacity: number; amenities: string[]; isActive: boolean }
@@ -815,7 +815,8 @@ export interface ApiPatient {
 
 export interface ApiDoctor {
   id: string
-  user: { name: string; profilePictureUrl?: string | null }
+  userId?: string
+  user: { id?: string; name: string; profilePictureUrl?: string | null }
   department: { id: string; name: string } | null
   specialization?: string | null
   scheduleJson?: unknown
@@ -1974,10 +1975,10 @@ export interface ApiDoctorProductivityReport { doctorId: string; doctorName: str
 
 const otStatusMap: Record<string, OTStatus> = { SCHEDULED: "Scheduled", PRE_OP: "Pre-op", IN_PROGRESS: "In Progress", RECOVERY: "Recovery", COMPLETED: "Completed", CANCELLED: "Cancelled" }
 const checklistLabels: Record<string, string> = {
-  consent_form_confirmed: "Consent form signed", fasting_confirmed: "Fasting confirmed (NPO 8 hrs)",
-  blood_arranged: "Blood products available/cross-matched", identity_verified: "Site marked & verified",
-  allergies_checked: "Pre-anesthesia assessment complete", pre_op_vitals_recorded: "Antibiotic prophylaxis given",
-  required_reports_reviewed: "Implants/equipment confirmed",
+  consent_form_confirmed: "Consent signed", fasting_confirmed: "NPO confirmed",
+  blood_arranged: "Blood arranged", identity_verified: "Site marking verified",
+  allergies_checked: "Allergies checked", pre_op_vitals_recorded: "Pre-op vitals recorded",
+  required_reports_reviewed: "Labs done",
 }
 
 export function toSurgery(surgery: ApiSurgery): Surgery {
@@ -2010,7 +2011,7 @@ export async function logoutAndClearSession(): Promise<void> {
 }
 
 const wardTypeMap: Record<ApiWardType, WardType> = { GENERAL: "General Ward", PRIVATE: "Private Room", ICU: "ICU" }
-const admissionTypeMap: Record<ApiAdmissionType, AdmissionType> = { EMERGENCY: "Emergency", PLANNED: "Planned", REFERRAL: "Referral" }
+const admissionTypeMap: Record<ApiAdmissionType, AdmissionType> = { EMERGENCY: "Emergency", PLANNED: "Planned", REFERRAL: "Referral", TRANSFER: "Transfer", DAY_CARE: "Day care" }
 
 export function toBed(bed: ApiBedAvailability): Bed {
   const activeAdmission = bed.admissions[0]
@@ -2099,7 +2100,8 @@ export function toDoctor(doctor: ApiDoctor): Doctor {
   const schedule = typeof doctor.scheduleJson === "object" && doctor.scheduleJson !== null ? (doctor.scheduleJson as any).slotsPerDay || [] : []
   return {
     id: doctor.id,
-    name: doctor.user.name,
+    userId: doctor.user?.id ?? (doctor as any).userId,
+    name: doctor.user?.name ?? "",
     department: doctor.department?.name ?? "General Medicine",
     designation: doctor.specialization ?? "Consultant",
     slotsPerDay: schedule,

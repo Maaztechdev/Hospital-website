@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test"
 import * as fs from "fs"
 import * as path from "path"
 
+const apiBase = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4100/api/v1"
+
 const ROLES = [
   {
     role: "Admin",
@@ -92,7 +94,6 @@ const ROLES = [
       { label: "Ward Board", path: "/dashboard/ward" },
       { label: "Ultrasound Overview", path: "/dashboard/ultrasound/overview" },
       { label: "Ultrasound Queue", path: "/dashboard/ultrasound" },
-      { label: "Ultrasound Reports", path: "/dashboard/ultrasound/reports" },
     ],
   },
   {
@@ -131,7 +132,7 @@ test.describe("Multi-role Smoke Test", () => {
       console.log(`\n=== Testing role: ${roleDef.role} (${roleDef.email}) ===`)
 
       // 1. Login via API to get tokens
-      const loginResp = await request.post("http://127.0.0.1:4000/api/v1/auth/login", {
+      const loginResp = await request.post(`${apiBase}/auth/login`, {
         data: { email: roleDef.email, password: roleDef.password },
       })
       expect(loginResp.ok(), `Login failed for ${roleDef.role}: ${await loginResp.text()}`).toBeTruthy()

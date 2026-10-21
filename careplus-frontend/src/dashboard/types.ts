@@ -298,7 +298,7 @@ export interface Bed {
 }
 
 export type AdmissionStatus = "Admitted" | "Discharged" | "Transferred Out"
-export type AdmissionType = "Emergency" | "Planned" | "Referral"
+export type AdmissionType = "Emergency" | "Planned" | "Referral" | "Transfer" | "Day care"
 
 export interface Admission {
   id: string

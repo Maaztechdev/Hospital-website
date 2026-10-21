@@ -12,7 +12,7 @@ import { api, type ApiError } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
 
 export default function DoctorDashboard() {
-  const { appointments, labOrders, currentUser, refreshAppointments, dispatch } = useDashboard()
+  const { appointments, labOrders, currentUser, doctors, refreshAppointments, dispatch } = useDashboard()
   const { toast } = useToast()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -23,6 +23,23 @@ export default function DoctorDashboard() {
     const interval = window.setInterval(() => { void refreshAppointments() }, 15_000)
     return () => window.clearInterval(interval)
   }, [refreshAppointments])
+
+  const ownDoctor = doctors.find((d) => d.userId === currentUser?.id)
+
+  async function handleCallNext() {
+    try {
+      if (!ownDoctor) {
+        toast({ title: "No doctor profile", description: "You do not have a linked doctor profile.", variant: "error" })
+        return
+      }
+      const nextAppt = await api.callNext(ownDoctor.id)
+      dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: nextAppt.id, status: "Waiting" })
+      void refreshAppointments()
+      navigate(`/dashboard/doctor/consultation/${nextAppt.id}?mr=${nextAppt.patient?.mrNumber ?? ""}`)
+    } catch (error) {
+      toast({ title: "No patients waiting", description: (error as ApiError).message ?? "Unable to call next patient.", variant: "info" })
+    }
+  }
 
   const today = getHospitalDateKey()
   const todays = appointments.filter((a) => a.date === today)
@@ -55,7 +72,18 @@ export default function DoctorDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <DashboardPageHeader title={`Welcome back, ${currentUser?.name ?? "Doctor"}`} />
+      <DashboardPageHeader
+        title={`Welcome back, ${currentUser?.name ?? "Doctor"}`}
+        action={
+          <button
+            onClick={handleCallNext}
+            className="flex items-center gap-1.5 rounded-xl bg-[var(--cp-primary)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--cp-primary-dark)]"
+          >
+            <Stethoscope className="h-4 w-4" />
+            Call next patient
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label="Today's Patients" value={todays.length.toString()} icon={Users} tone="primary" />

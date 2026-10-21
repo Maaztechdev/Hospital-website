@@ -60,7 +60,6 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     { label: "Ward Board", path: "/dashboard/ward", icon: BedDouble },
     { label: "Ultrasound Overview", path: "/dashboard/ultrasound/overview", icon: ScanLine },
     { label: "Ultrasound Queue", path: "/dashboard/ultrasound", icon: ScanLine },
-    { label: "Ultrasound Reports", path: "/dashboard/ultrasound/reports", icon: BarChart3 },
   ],
   doctor: [
     { label: "My Dashboard", path: "/dashboard/doctor", icon: Stethoscope },
