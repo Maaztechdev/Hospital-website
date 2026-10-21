@@ -640,7 +640,7 @@ export default function DoctorConsultation() {
     ? [
         lastVisitRecord.bpSystolic && lastVisitRecord.bpDiastolic ? `BP ${lastVisitRecord.bpSystolic}/${lastVisitRecord.bpDiastolic}` : "",
         lastVisitRecord.pulse ? `Pulse ${lastVisitRecord.pulse}` : "",
-        lastVisitRecord.temperature ? `Temp ${lastVisitRecord.temperature} ┬░${lastVisitRecord.temperatureUnit ?? "F"}` : "",
+        lastVisitRecord.temperature ? `Temp ${lastVisitRecord.temperature} °${lastVisitRecord.temperatureUnit ?? "F"}` : "",
         lastVisitRecord.respiratoryRate ? `RR ${lastVisitRecord.respiratoryRate}` : "",
         lastVisitRecord.weight ? `Wt ${lastVisitRecord.weight} kg` : "",
         lastVisitRecord.oxygenSaturation ? `SpO2 ${lastVisitRecord.oxygenSaturation}%` : "",
@@ -650,10 +650,10 @@ export default function DoctorConsultation() {
   return (
     <div className="flex flex-col gap-4 pb-36">
       <DashboardPageHeader
-        title={`Consultation ΓÇö ${patient.name} (${patient.mrNumber})`}
+        title={`Consultation — ${patient.name} (${patient.mrNumber})`}
         action={
           <div className="flex items-center gap-3">
-            {(draftSavedAt || isDirty) && <span className="text-xs text-[var(--cp-ink-soft)]">{draftSavedAt ? `Draft saved ${draftSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Unsaved changes"}{draftSavedAt && isDirty ? " ┬╖ Unsaved changes" : ""}</span>}
+            {(draftSavedAt || isDirty) && <span className="text-xs text-[var(--cp-ink-soft)]">{draftSavedAt ? `Draft saved ${draftSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Unsaved changes"}{draftSavedAt && isDirty ? " · Unsaved changes" : ""}</span>}
             <Button variant="outline" size="sm" disabled={!completed || status !== "Signed"} onClick={printPrescription}>
               <Printer className="h-4 w-4" /> Print Prescription
             </Button>
@@ -673,14 +673,14 @@ export default function DoctorConsultation() {
             <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Allergies</p><p className={patient.allergies.length ? "font-semibold text-[var(--cp-critical)]" : ""}>{patient.allergies.length ? patient.allergies.join(", ") : "No known allergies"}</p></div>
             <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Chronic conditions / history</p><p>{patient.notes || "None recorded"}</p></div>
             <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Last visit</p><p>{patient.lastVisit ? formatDate(patient.lastVisit) : lastVisitRecord?.updatedAt ? formatDate(lastVisitRecord.updatedAt) : "No previous visit"}</p></div>
-            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Last recorded vitals</p><p>{lastVitals.length ? lastVitals.join(" ┬╖ ") : "No previous vitals"}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Last recorded vitals</p><p>{lastVitals.length ? lastVitals.join(" · ") : "No previous vitals"}</p></div>
           </div>
-          <button onClick={() => setHistoryOpen((v) => !v)} className="mt-3 flex items-center gap-1 text-xs font-semibold text-[var(--cp-primary)]">
-            Full medical history {historyOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          <button onClick={() => setHistoryOpen((v) => !v)} className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[var(--cp-primary)] hover:bg-[var(--cp-primary-light)]">
+            Full medical history {historyOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
           {historyOpen && <div className="mt-2 rounded-lg bg-[var(--cp-bg)] p-3 text-sm text-[var(--cp-ink-soft)]">
             <p>Blood group: {formatBloodGroup(patient.bloodGroup)}. {patient.notes || "No additional history recorded."}</p>
-            {consultationHistory.length > 0 && <ul className="mt-2 flex flex-col gap-1">{consultationHistory.map((visit) => <li key={visit.id}>{visit.updatedAt ? formatDate(visit.updatedAt) : "Visit"}{visit.chiefComplaint ? ` ┬╖ ${visit.chiefComplaint}` : ""}{visit.diagnosis ? ` ┬╖ ${visit.diagnosis}` : ""}</li>)}</ul>}
+            {consultationHistory.length > 0 && <ul className="mt-2 flex flex-col gap-1">{consultationHistory.map((visit) => <li key={visit.id}>{visit.updatedAt ? formatDate(visit.updatedAt) : "Visit"}{visit.chiefComplaint ? ` · ${visit.chiefComplaint}` : ""}{visit.diagnosis ? ` · ${visit.diagnosis}` : ""}</li>)}</ul>}
           </div>}
         </CardContent>
       </Card>
@@ -688,7 +688,7 @@ export default function DoctorConsultation() {
       {completed && remoteConsultation && <Card>
         <CardHeader><CardTitle>Addendum</CardTitle></CardHeader>
         <CardContent>
-          {(remoteConsultation.addenda ?? []).map((item) => <div key={item.id} className="mb-2 rounded-lg bg-[var(--cp-bg)] p-3 text-sm"><p>{item.note}</p><p className="mt-1 text-xs text-[var(--cp-ink-soft)]">{item.author.name} ┬╖ {formatDate(item.createdAt)} {new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p></div>)}
+          {(remoteConsultation.addenda ?? []).map((item) => <div key={item.id} className="mb-2 rounded-lg bg-[var(--cp-bg)] p-3 text-sm"><p>{item.note}</p><p className="mt-1 text-xs text-[var(--cp-ink-soft)]">{item.author.name} · {formatDate(item.createdAt)} {new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p></div>)}
           {addendumOpen ? <div className="flex flex-col gap-2"><Textarea aria-label="Addendum note" autoComplete="off" value={addendumText} onChange={(event) => setAddendumText(event.target.value)} placeholder="Add a dated note to the completed consultation" /><div className="flex justify-end gap-2"><Button variant="outline" size="sm" onClick={() => setAddendumOpen(false)}>Cancel</Button><Button size="sm" disabled={!addendumText.trim() || savingAddendum} onClick={saveAddendum}>{savingAddendum ? "Saving..." : "Save Addendum"}</Button></div></div> : <Button variant="outline" size="sm" onClick={() => setAddendumOpen(true)}>Add Addendum</Button>}
         </CardContent>
       </Card>}
@@ -718,7 +718,7 @@ export default function DoctorConsultation() {
             <div className="flex gap-1">
               <Input id="v-temperature" type="number" step="0.1" inputMode="decimal" autoComplete="off" disabled={locked} value={vitals.temperature} onChange={(e) => setVitals((v) => ({ ...v, temperature: e.target.value }))} className="cp-tabular h-8 min-h-0 px-2 text-sm" aria-invalid={Boolean(vitalErrors.temperature)} />
               <Select aria-label="Temperature unit" autoComplete="off" disabled={locked} value={vitals.temperatureUnit} onChange={(e) => setVitals((v) => ({ ...v, temperatureUnit: e.target.value as TemperatureUnit }))} className="h-8 min-h-0 w-16 px-1 text-sm">
-                <option value="F">┬░F</option><option value="C">┬░C</option>
+                <option value="F">°F</option><option value="C">°C</option>
               </Select>
             </div>
             {vitalErrors.temperature && <p className="mt-1 text-xs text-[var(--cp-critical)]">{vitalErrors.temperature}</p>}
@@ -801,13 +801,44 @@ export default function DoctorConsultation() {
                       onChange={(e) => { updateRow(row.id, { medicine: e.target.value, medicineId: undefined }); setMedicineSearch(e.target.value); setAutocompleteIdx(idx) }}
                       onFocus={() => setAutocompleteIdx(idx)}
                       onBlur={() => { setTimeout(() => setAutocompleteIdx(null), 150); if (row.medicine.trim()) confirmMedicineAllergy(row.id, row.medicine.trim()) }}
-                      placeholder="Start typingΓÇª"
+                      placeholder="Start typing…"
                       aria-label={`Medicine ${idx + 1}`}
                     />
                     {getMedicationAllergyMatches(patient.allergies, row.medicine).length > 0 && <p className="mt-1 text-xs font-medium text-[var(--cp-critical)]">Allergy match: {getMedicationAllergyMatches(patient.allergies, row.medicine).join(", ")}</p>}
                     {autocompleteIdx === idx && row.medicine && medicines.length > 0 && (
                       <ul className="absolute z-20 mt-1 max-h-40 w-full overflow-y-auto rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] shadow-lg">
-                        {medicines.map((medicine) => { const medicineName = `${medicine.name}${medicine.strength ? ` ${medicine.strength}` : ""}`; const stock = medicine.batches.reduce((total, batch) => total + batch.stockQuantity, 0); return <li key={medicine.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--cp-primary-light)]" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (confirmMedicineAllergy(row.id, medicineName)) updateRow(row.id, { medicine: medicineName, medicineId: medicine.id }); setAutocompleteIdx(null) }}><span className="font-semibold">{medicine.name}</span>{medicine.strength && ` ${medicine.strength}`} <span className={cn("float-right text-xs", stock ? "text-[var(--cp-success)]" : "text-[var(--cp-critical)]")}>{stock ? `${stock} in stock` : "Not in stock"}</span></button></li> })}
+                        {medicines.map((medicine) => {
+                          const medicineName = `${medicine.name}${medicine.strength ? ` ${medicine.strength}` : ""}`;
+                          const stock = medicine.batches.reduce((total, batch) => total + batch.stockQuantity, 0);
+                          return (
+                            <li key={medicine.id} data-medicine-id={medicine.id}>
+                              <button
+                                type="button"
+                                className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--cp-primary-light)]"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  if (confirmMedicineAllergy(row.id, medicineName)) {
+                                    updateRow(row.id, {
+                                      medicine: medicineName,
+                                      medicineId: medicine.id,
+                                      doseAmount: row.doseAmount || "1",
+                                      doseUnit: row.doseUnit || "tablet",
+                                      durationValue: row.durationValue || "3",
+                                      durationUnit: row.durationUnit || "days",
+                                    });
+                                  }
+                                  setAutocompleteIdx(null);
+                                }}
+                              >
+                                <span className="font-semibold">{medicine.name}</span>
+                                {medicine.strength && ` ${medicine.strength}`}{" "}
+                                <span className={cn("float-right text-xs", stock ? "text-[var(--cp-success)]" : "text-[var(--cp-critical)]")}>
+                                  {stock ? `${stock} in stock` : "Not in stock"}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -817,7 +848,7 @@ export default function DoctorConsultation() {
                       {ROUTE_OPTIONS.map((route) => <option key={route} value={route}>{route}</option>)}
                     </Select>
                   </div>
-                  <div><Label htmlFor={`frequency-${row.id}`}>Frequency</Label><Select id={`frequency-${row.id}`} autoComplete="off" disabled={locked} value={row.frequencyCode ?? "OD"} onChange={(e) => updateRow(row.id, { frequencyCode: e.target.value, legacyFrequency: undefined })}>{FREQUENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code} ΓÇö {option.description}</option>)}</Select>{row.legacyFrequency && <p className="mt-1 text-xs text-[var(--cp-ink-soft)]">Legacy value: {row.legacyFrequency}</p>}</div>
+                  <div><Label htmlFor={`frequency-${row.id}`}>Frequency</Label><Select id={`frequency-${row.id}`} autoComplete="off" disabled={locked} value={row.frequencyCode ?? "OD"} onChange={(e) => updateRow(row.id, { frequencyCode: e.target.value, legacyFrequency: undefined })}>{FREQUENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code} — {option.description}</option>)}</Select>{row.legacyFrequency && <p className="mt-1 text-xs text-[var(--cp-ink-soft)]">Legacy value: {row.legacyFrequency}</p>}</div>
                   <div className="flex items-end gap-2">
                     <div className="grid flex-1 grid-cols-2 gap-1"><div><Label htmlFor={`duration-${row.id}`}>Duration</Label><Input id={`duration-${row.id}`} autoComplete="off" type="number" min="1" step="1" disabled={locked} value={row.durationValue ?? ""} onChange={(e) => updateRow(row.id, { durationValue: e.target.value })} placeholder="5" /></div><div><Label htmlFor={`duration-unit-${row.id}`}>Unit</Label><Select id={`duration-unit-${row.id}`} autoComplete="off" disabled={locked} value={row.durationUnit ?? "days"} onChange={(e) => updateRow(row.id, { durationUnit: e.target.value as PrescriptionItem["durationUnit"] })}>{DURATION_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</Select></div></div>
                     {!locked && <button onClick={() => removeRow(row.id)} aria-label="Remove row" className="mb-0.5 rounded-lg p-2 text-[var(--cp-critical)] hover:bg-[var(--cp-critical-light)]"><Trash2 className="h-4 w-4" /></button>}

@@ -42,9 +42,7 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
     setLiveBalance(null)
   }, [bed])
 
-  if (!bed) return null
-  const admission = admissionOverride ?? admissions.find((a) => a.id === bed.admissionId)
-  if (!admission) return null
+  const admission = bed ? (admissionOverride ?? admissions.find((a) => a.id === bed.admissionId)) : null
 
   React.useEffect(() => {
     if (admission?.id) {
@@ -53,6 +51,8 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
       }).catch(() => {})
     }
   }, [admission?.id])
+
+  if (!bed || !admission) return null
 
   const effectiveBalance = liveBalance ?? admission.outstandingBalance
 
