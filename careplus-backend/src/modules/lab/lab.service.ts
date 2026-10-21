@@ -1110,7 +1110,7 @@ export const labService = {
     if (amendmentMode && !["ADMIN", "PATHOLOGIST"].includes(actor.role)) {
       throw new ForbiddenError("Only an authorized pathologist may amend a verified report");
     }
-    if (amendmentMode ? order.status !== "VERIFIED" : !["PROCESSING", "COMPLETED"].includes(order.status)) {
+    if (amendmentMode ? order.status !== "VERIFIED" : !["SAMPLE_COLLECTED", "PROCESSING", "COMPLETED"].includes(order.status)) {
       throw new ConflictError(amendmentMode
         ? "Only a VERIFIED report can be amended"
         : `Cannot enter results while order status is ${order.status}`);

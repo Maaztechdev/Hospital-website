@@ -14,8 +14,8 @@ import { writeAuditLog } from "@common/utils/auditLog";
 import { completeUltrasoundSchema, createUltrasoundOrderSchema, idParamSchema, listUltrasoundOrdersQuerySchema, patientParamSchema, reviewUltrasoundSchema, scheduleUltrasoundSchema, ultrasoundAnalyticsRangeSchema, ultrasoundAuditTrailQuerySchema, ultrasoundPricingSchema, ultrasoundScanCatalogSchema, updateUltrasoundTemplateSchema } from "./ultrasound.validators";
 
 const viewRoles = ["ADMIN", "DOCTOR", "RECEPTIONIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"] as const;
-const technicianRoles = ["ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
-const reviewRoles = ["DOCTOR", "RADIOLOGIST"] as const;
+const technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
+const reviewRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST"] as const;
 const deliveryRoles = ["ADMIN", "RECEPTIONIST"] as const;
 const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 }, fileFilter: (_req, file, callback) => callback(null, ["image/jpeg", "image/jfif", "image/png", "application/dicom", "application/octet-stream"].includes(file.mimetype)) });
 

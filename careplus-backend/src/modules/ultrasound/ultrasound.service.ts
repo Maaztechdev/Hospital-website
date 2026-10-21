@@ -24,8 +24,8 @@ const include = {
   invoice: { select: { id: true, invoiceNumber: true, status: true, grandTotal: true, paidAmount: true, balanceAmount: true } },
 } as const;
 
-const technicianRoles = ["ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
-const reviewerRoles = ["DOCTOR", "RADIOLOGIST"] as const;
+const technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
+const reviewerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST"] as const;
 const deliveryRoles = ["ADMIN", "RECEPTIONIST"] as const;
 
 function requireRole(actor: AccessTokenPayload, roles: readonly string[]) {
@@ -47,7 +47,7 @@ async function transition(actor: AccessTokenPayload, id: string, status: Ultraso
   requireRole(actor, allowedRoles);
   const order = await findOrder(id);
   assertUltrasoundTransitionAllowed(order.status, status);
-  if ((status === "IN_PROGRESS" || status === "REPORTED") && order.technicianId !== actor.sub) {
+  if ((status === "IN_PROGRESS" || status === "REPORTED") && actor.role !== "ADMIN" && order.technicianId !== actor.sub) {
     throw new ForbiddenError("Only the assigned ultrasound technician can work on this order");
   }
   const updated = await prisma.$transaction(async (tx) => {
@@ -636,12 +636,12 @@ export const ultrasoundService = {
   async addImages(actor: AccessTokenPayload, id: string, imageUrls: string[], req?: Request) {
     const order = await findOrder(id);
     requireRole(actor, technicianRoles);
-    if (order.status !== "IN_PROGRESS" || order.technicianId !== actor.sub) {
+    if (order.status !== "IN_PROGRESS" || (actor.role !== "ADMIN" && order.technicianId !== actor.sub)) {
       throw new ConflictError("Images can only be added by the assigned technician while the scan is in progress");
     }
     return prisma.$transaction(async (tx) => {
       const changed = await tx.ultrasoundOrder.updateMany({
-        where: { id, status: "IN_PROGRESS", technicianId: actor.sub, updatedAt: order.updatedAt },
+        where: { id, status: "IN_PROGRESS", ...(actor.role === "ADMIN" ? {} : { technicianId: actor.sub }), updatedAt: order.updatedAt },
         data: { imageUrls: { push: imageUrls } },
       });
       if (changed.count !== 1) throw new ConflictError("Ultrasound order changed; refresh before adding images");
