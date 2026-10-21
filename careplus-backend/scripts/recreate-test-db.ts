@@ -33,10 +33,13 @@ console.log(`Dropping and recreating "${dbName}"...`);
 const psqlCmd = `psql "${postgresUrl}" -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';" -c "DROP DATABASE IF EXISTS \\"${dbName}\\" WITH (FORCE);" -c "CREATE DATABASE \\"${dbName}\\" OWNER careplus;"`;
 execSync(psqlCmd, { stdio: "inherit" });
 
+const backendDir = path.resolve(__dirname, "..");
+
 // 2. Run prisma migrate deploy on the test database
 console.log(`Running prisma migrate deploy on "${dbName}"...`);
 execSync("npx prisma migrate deploy", {
   stdio: "inherit",
+  cwd: backendDir,
   env: { ...process.env, DATABASE_URL: databaseUrl },
 });
 
@@ -44,6 +47,7 @@ execSync("npx prisma migrate deploy", {
 console.log(`Running seed on "${dbName}"...`);
 execSync("npx tsx prisma/seed.ts", {
   stdio: "inherit",
+  cwd: backendDir,
   env: { ...process.env, DATABASE_URL: databaseUrl },
 });
 
