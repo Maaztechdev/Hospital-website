@@ -31,6 +31,7 @@ describe("Pharmacy billing bypass guard", () => {
         gender: "MALE",
         age: 30,
         phone: `03${Math.floor(100000000 + Math.random() * 900000000).toString().slice(0, 9)}`,
+        force: true,
       });
     expect(patientRes.status).toBe(201);
     fixture.patientId = patientRes.body.data.id;

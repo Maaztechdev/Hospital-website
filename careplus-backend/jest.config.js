@@ -9,6 +9,7 @@ module.exports = {
     "^@config/(.*)$": "<rootDir>/src/config/$1",
   },
   setupFiles: ["<rootDir>/tests/setupEnv.ts"],
+  setupFilesAfterEnv: ["<rootDir>/tests/setupAfterEnv.ts"],
   globalTeardown: "<rootDir>/tests/globalTeardown.ts",
   testTimeout: 60000,
 };

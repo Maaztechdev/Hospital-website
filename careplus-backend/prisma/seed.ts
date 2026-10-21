@@ -116,6 +116,13 @@ async function main() {
     update: {},
   });
 
+  const currentYear = new Date().getFullYear();
+  await prisma.mrNumberSequence.upsert({
+    where: { year: currentYear },
+    create: { year: currentYear, counter: 1 },
+    update: { counter: { increment: 1 } },
+  });
+
   const seededAppointmentDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const [existingSeededAppointment] = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM appointments
