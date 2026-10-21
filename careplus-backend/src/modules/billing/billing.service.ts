@@ -151,6 +151,9 @@ export const billingService = {
   ) {
     const patient = await prisma.patient.findFirst({ where: { id: input.patientId, deletedAt: null } });
     if (!patient) throw new NotFoundError("Patient not found");
+    if (input.items.some((item) => item.itemType === "MEDICINE")) {
+      throw new ConflictError("Pharmacy medicines must be billed through the pharmacy module.");
+    }
 
     const itemsWithSubtotal = calculateInvoiceItems(input.items);
     const subtotal = roundPkr(itemsWithSubtotal.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0));
@@ -195,11 +198,21 @@ export const billingService = {
         return previous.invoice;
       }
     }
-    const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+    const invoice = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      include: {
+        pharmacySale: { select: { id: true } },
+        pharmacyLedgerEntries: { select: { id: true }, take: 1 },
+        items: { select: { itemType: true } },
+      },
+    });
     if (!invoice) throw new NotFoundError("Invoice not found");
     if (invoice.patientId) await assertPatientAccess(actor, invoice.patientId);
     if (invoice.status === "VOID") throw new ConflictError("Cannot record payment on a voided invoice");
     if (invoice.status === "PAID") throw new ConflictError("Invoice is already fully paid");
+    if (invoice.pharmacySale || invoice.pharmacyLedgerEntries.length > 0 || invoice.items.some((item) => item.itemType === "MEDICINE")) {
+      throw new ConflictError("Pharmacy sale invoices must be paid through the pharmacy module or pharmacy Khata ledger.");
+    }
 
     const balance = Number(invoice.balanceAmount);
     if (input.amount > balance) {
