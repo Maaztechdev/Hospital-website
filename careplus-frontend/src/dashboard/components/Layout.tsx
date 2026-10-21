@@ -50,9 +50,9 @@ export function Breadcrumbs() {
           <span key={acc} className="flex items-center gap-1">
             {i > 0 && <ChevronRight className="h-3 w-3 text-[var(--cp-ink-faint)]" />}
             {isLast ? (
-              <span className="font-medium text-[var(--cp-ink)]">{label}</span>
+              <span className="inline-flex min-h-[36px] items-center px-1.5 py-1 font-medium text-[var(--cp-ink)]">{label}</span>
             ) : (
-              <Link to={acc} className="hover:text-[var(--cp-primary)]">{label}</Link>
+              <Link to={acc} className="inline-flex min-h-[36px] items-center px-1.5 py-1 hover:text-[var(--cp-primary)]">{label}</Link>
             )}
           </span>
         )

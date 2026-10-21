@@ -235,7 +235,7 @@ export function Modal({
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-[var(--cp-ink-faint)] hover:bg-[var(--cp-bg)] hover:text-[var(--cp-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cp-primary)]"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg p-2 text-[var(--cp-ink-faint)] hover:bg-[var(--cp-bg)] hover:text-[var(--cp-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cp-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
