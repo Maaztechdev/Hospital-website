@@ -112,6 +112,28 @@ export const backupService = {
       try { await prisma.$connect(); } catch { /* keep the original restore error */ }
     }
   },
+
+  async pruneOldBackups(retentionDays = env.BACKUP_RETENTION_DAYS) {
+    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+    const expired = await prisma.backup.findMany({
+      where: { createdAt: { lt: cutoff } },
+    });
+    let prunedCount = 0;
+    for (const record of expired) {
+      await unlink(backupPath(record.filename)).catch(() => undefined);
+      await prisma.backup.delete({ where: { id: record.id } }).catch(() => undefined);
+      prunedCount++;
+    }
+    return { prunedCount, cutoff };
+  },
+
+  async runAutomatedNightlyBackup() {
+    if (!env.AUTO_BACKUP_ENABLED) return null;
+    const dummyReq = { ip: "127.0.0.1", headers: {} } as Request;
+    const backup = await createBackupRecord("system-backup-scheduler", dummyReq, "BACKUP");
+    const pruneResult = await this.pruneOldBackups(env.BACKUP_RETENTION_DAYS);
+    return { backup, pruneResult };
+  },
 };
 
 export async function reconcileBackupFiles() {

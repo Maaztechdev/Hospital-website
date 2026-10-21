@@ -6,15 +6,17 @@ jest.mock("node:fs/promises", () => ({
   mkdir: jest.fn(),
   readdir: jest.fn(),
   stat: jest.fn().mockResolvedValue({ size: 42 }),
-  unlink: jest.fn(),
+  unlink: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("argon2", () => ({ verify: jest.fn().mockResolvedValue(true) }));
-jest.mock("@config/env", () => ({ env: { BACKUP_DIR: "./backups", DATABASE_URL: "postgresql://test" } }));
+jest.mock("@config/env", () => ({ env: { BACKUP_DIR: "./backups", DATABASE_URL: "postgresql://test", BACKUP_RETENTION_DAYS: 30 } }));
 jest.mock("@config/prisma", () => ({
   prisma: {
     backup: {
       findUnique: jest.fn().mockResolvedValue({ id: "backup-id", filename: "careplus-backup-2026-08-25-120000.sql", sizeBytes: BigInt(42) }),
       create: jest.fn().mockResolvedValue({ id: "safety-id", filename: "careplus-backup-2026-08-25-130000.sql", sizeBytes: BigInt(42) }),
+      findMany: jest.fn().mockResolvedValue([{ id: "old-backup-id", filename: "careplus-backup-2026-08-01-120000.sql" }]),
+      delete: jest.fn().mockResolvedValue({ id: "old-backup-id" }),
     },
     user: { findUnique: jest.fn().mockResolvedValue({ passwordHash: "hash" }) },
     $disconnect: jest.fn(),
@@ -24,6 +26,7 @@ jest.mock("@config/prisma", () => ({
 jest.mock("@common/utils/auditLog", () => ({ writeAuditLog: jest.fn() }));
 
 import { execFile } from "node:child_process";
+import { unlink } from "node:fs/promises";
 import { prisma } from "@config/prisma";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { backupService } from "@modules/backup/backup.service";
@@ -31,7 +34,7 @@ import { isMaintenanceMode } from "@common/middleware/maintenance";
 
 const request = { ip: "127.0.0.1", headers: {} } as never;
 
-describe("Backup service restore safety", () => {
+describe("Backup service restore safety & retention", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("requires password confirmation", async () => {
@@ -50,5 +53,12 @@ describe("Backup service restore safety", () => {
     expect(prisma.$connect).toHaveBeenCalled();
     expect(writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "RESTORE" }));
     expect(isMaintenanceMode()).toBe(false);
+  });
+
+  it("prunes expired backups beyond retention period", async () => {
+    const result = await backupService.pruneOldBackups(30);
+    expect(result.prunedCount).toBe(1);
+    expect(unlink).toHaveBeenCalled();
+    expect(prisma.backup.delete).toHaveBeenCalledWith({ where: { id: "old-backup-id" } });
   });
 });
