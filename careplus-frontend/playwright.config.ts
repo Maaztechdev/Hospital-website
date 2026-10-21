@@ -1,13 +1,32 @@
 import { defineConfig, devices } from "@playwright/test"
-import dotenv from "dotenv"
+import fs from "fs"
 import path from "path"
+import { fileURLToPath } from "url"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+function loadEnvFile(filePath: string) {
+  if (!fs.existsSync(filePath)) return
+  const content = fs.readFileSync(filePath, "utf-8")
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith("#")) continue
+    const idx = trimmed.indexOf("=")
+    if (idx === -1) continue
+    const key = trimmed.slice(0, idx).trim()
+    let val = trimmed.slice(idx + 1).trim()
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1)
+    }
+    if (!process.env[key]) {
+      process.env[key] = val
+    }
+  }
+}
 
 // Load backend .env.test first, then optional .env.e2e
-const backendEnvTestPath = path.resolve(__dirname, "../careplus-backend/.env.test")
-dotenv.config({ path: backendEnvTestPath })
-
-const e2eEnvPath = path.resolve(__dirname, ".env.e2e")
-dotenv.config({ path: e2eEnvPath })
+loadEnvFile(path.resolve(__dirname, "../careplus-backend/.env.test"))
+loadEnvFile(path.resolve(__dirname, ".env.e2e"))
 
 // Dedicated ports for E2E
 const backendPort = process.env.E2E_BACKEND_PORT ? parseInt(process.env.E2E_BACKEND_PORT, 10) : 4100
