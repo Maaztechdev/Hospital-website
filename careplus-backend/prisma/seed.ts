@@ -6,6 +6,10 @@ import { ultrasoundTemplateDefaults } from "../src/modules/ultrasound/ultrasound
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    console.error("❌ Refusing to run demo seed in production (NODE_ENV=production).");
+    throw new Error("Demo seed must not be run in production environment");
+  }
   console.log("🌱 Seeding CarePlus database...");
 
   // ── Departments ────────────────────────────────────────
