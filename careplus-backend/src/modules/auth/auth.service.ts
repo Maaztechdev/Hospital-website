@@ -5,6 +5,7 @@ import { prisma } from "@config/prisma";
 import { env } from "@config/env";
 import { UnauthorizedError, LockedError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
+import { notifyRoles } from "@common/utils/notify";
 import {
   buildAccessTokenPayload,
   clearFailedLogins,
@@ -68,6 +69,24 @@ export const authService = {
       const attempts = await recordFailedLogin(lockKey, env.ACCOUNT_LOCKOUT_WINDOW_SECONDS);
       await logAttempt(email, false, req, user.id);
       if (attempts >= env.ACCOUNT_LOCKOUT_MAX_ATTEMPTS) {
+        if (attempts === env.ACCOUNT_LOCKOUT_MAX_ATTEMPTS) {
+          await writeAuditLog({
+            userId: user.id,
+            action: "STATUS_CHANGE",
+            module: "auth",
+            entityType: "User",
+            entityId: user.id,
+            newValues: { status: "LOCKED", email: user.email, failedAttempts: attempts, lockWindowSeconds: env.ACCOUNT_LOCKOUT_WINDOW_SECONDS },
+            req,
+          });
+          await notifyRoles(["ADMIN"], {
+            notificationType: "ACCOUNT_LOCKED",
+            title: "Security Alert: Account Locked",
+            message: `Account for ${user.name} (${user.email}) has been locked out after ${attempts} failed login attempts.`,
+            relatedEntityType: "User",
+            relatedEntityId: user.id,
+          });
+        }
         throw new LockedError("Account locked due to too many failed attempts.");
       }
       throw new UnauthorizedError("Invalid email or password");

@@ -24,7 +24,7 @@ const credentials: Record<Role, { email: string; password: string }> = {
 
 const contracts: RouteContract[] = [
   { method: "get", path: "/users", roles: ["ADMIN"] }, { method: "get", path: "/users/:id", roles: ["ADMIN"] },
-  { method: "post", path: "/users", roles: ["ADMIN"] }, { method: "patch", path: "/users/:id", roles: ["ADMIN"] }, { method: "post", path: "/users/:id/deactivate", roles: ["ADMIN"] },
+  { method: "post", path: "/users", roles: ["ADMIN"] }, { method: "patch", path: "/users/:id", roles: ["ADMIN"] }, { method: "post", path: "/users/:id/deactivate", roles: ["ADMIN"] }, { method: "post", path: "/users/:id/unlock", roles: ["ADMIN"] },
   { method: "get", path: "/patients", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECHNICIAN"] }, { method: "get", path: "/patients/:id", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECHNICIAN"] }, { method: "get", path: "/patients/:id/print-summary", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECHNICIAN"] },
   { method: "post", path: "/patients", roles: ["ADMIN", "RECEPTIONIST"] }, { method: "patch", path: "/patients/:id", roles: ["ADMIN", "RECEPTIONIST"] }, { method: "delete", path: "/patients/:id", roles: ["ADMIN"] }, { method: "post", path: "/patients/merge", roles: ["ADMIN"] },
   { method: "get", path: "/appointments/doctors", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "LAB_TECHNICIAN", "PHARMACIST", "NURSE"] }, { method: "get", path: "/appointments/doctors/:id/slots", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "get", path: "/appointments", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"] },

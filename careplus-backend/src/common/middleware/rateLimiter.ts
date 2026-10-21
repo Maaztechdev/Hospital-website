@@ -60,6 +60,13 @@ export const loginIpRateLimiter = rateLimit({
 
 export const loginRateLimiter = [loginIpRateLimiter, loginAccountFailureLimiter, loginAccountRateLimiter];
 
+export function resetLoginRateLimits(email: string): void {
+  const normalized = normalizeEmail(email);
+  if (normalized && typeof (loginAccountFailureLimiter as unknown as { resetKey?: (k: string) => void }).resetKey === "function") {
+    (loginAccountFailureLimiter as unknown as { resetKey: (k: string) => void }).resetKey(normalized);
+  }
+}
+
 export const forgotPasswordRateLimiter = rateLimit({
   windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
   max: 5,

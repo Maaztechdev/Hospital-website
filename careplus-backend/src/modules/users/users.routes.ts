@@ -63,4 +63,15 @@ router.patch(
  */
 router.post("/:id/deactivate", requireRole(["ADMIN"]), validate({ params: idParamSchema }), usersController.deactivate);
 
+/**
+ * @openapi
+ * /users/{id}/unlock:
+ *   post:
+ *     tags: [Users]
+ *     summary: Unlock a user account locked by failed login attempts (admin only)
+ *     responses:
+ *       200: { description: OK }
+ */
+router.post("/:id/unlock", requireRole(["ADMIN"]), validate({ params: idParamSchema }), usersController.unlock);
+
 export default router;
