@@ -9,6 +9,9 @@
 - GATE at the end of every prompt: backend build, frontend build, frontend lint, full backend Jest suite on `careplus_test` must all pass (no new failures versus the baseline in `PROGRESS.md`). If a gate fails, fix it within the scope of the current prompt, up to 3 attempts. If still failing, write status BLOCKED with details into `PROGRESS.md` and STOP.
 - BEFORE starting any prompt: read this file and `PROGRESS.md`. If the latest status in `PROGRESS.md` is BLOCKED, do nothing and STOP.
 - Role names: use the real role enum names found in the code (Admin, Billing Manager, Receptionist, Lab Technician, Pharmacist, Ultrasound staff, Doctor, Nurse).
+
+## DECISIONS (final)
+
 - Payments can be collected by the department's own staff and by the Receptionist.
 - Refund and void: ADMIN and BILLING_MANAGER only (Billing Manager may also void Lab invoices).
 - Receptionist has no refund or void.
