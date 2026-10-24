@@ -38,3 +38,22 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Focused Part 1A evidence and revenue-date run: 2 suites passed, 8 tests passed.
 - Cleanup: `careplus-backend/jest-results.json` absent; Git ignores it via `careplus-backend/.gitignore`.
 - No Part 1A code or test repairs were needed; existing evidence passed. No Part 1B work started.
+
+## Prompt 1B — Department model, numbering, refunds, endpoints
+
+- Status: DONE
+- Date: 2026-10-24
+- Commit hash: pending
+- Migration: `20261024230000_billing_departments_refunds`
+- Migration validation: `prisma validate` passed; `prisma generate` passed; migration applied with `prisma migrate deploy` to `careplus_test`; final `prisma migrate status` reported `Database schema is up to date!`.
+- Backfill: `scripts/backfill-invoice-departments.ts` is dry-run by default and requires `--apply` to write. Both modes were run against `careplus_test`. Dry-run and apply counts: RECEPTION 3, LAB 5, PHARMACY 4, ULTRASOUND 4, IPD 0, ambiguous 0 (16 existing invoices). Review CSV: `docs/billing-redesign/backfill-review.csv`.
+- Ambiguous fallback: mixed/unknown evidence is not classified as a department. The script documents and applies the explicit `RECEPTION` fallback only after recording the invoice id, number, reason, and suggested department in the CSV. An integration fixture with both LAB and MEDICINE items proved the dry-run reports ambiguity without mutation and `--apply` assigns the fallback; fixture ambiguity count: 1.
+- Invoice department remains nullable because mixed/unknown evidence cannot be classified unambiguously. Historical unclassified invoices use the documented Reception fallback; exact source links are not inferred for old items.
+- Department numbering: transaction-upserted sequences, prefixes OPD/LAB/PHARM/USG/IPD, year-scoped counters; existing invoice numbers are untouched. Concurrent generation tested for all five departments.
+- Refunds are new `Payment` rows (`type=REFUND`) with reason and audit entry; over-refunds are rejected. Pharmacy returns now add refund rows for actual paid funds while preserving stock-return/credit-reduction workflows.
+- New/extended endpoints: department, date, patient, staff, status, and search invoice filtering with backend pagination; department summary and IPD source-department breakdown; Admin/Billing Manager history; refund and void.
+- RBAC: department-level controls are applied in both service and route layers. Receptionist creates RECEPTION invoices and can view/collect non-IPD departments; lab, pharmacy, and ultrasound staff are limited to their department.
+- Focused results: `billing-part1b.database.test.ts` — 5 passed; `billing-part1b-routes.database.test.ts` — 2 passed; `billing-part1a-evidence.database.test.ts` plus `billing-audit-atomicity.database.test.ts` — 5 passed; Pharmacy return/credit tests — 2 suites, 8 passed; billing calculation unit tests — 7 passed.
+- Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 warnings); full backend Jest PASS (60/60 suites, 403/403 tests, 0 snapshots).
+- Test adjustments: existing direct invoice creation tests now specify RECEPTION. The prior Pharmacy credit-sale billing bypass assertion now verifies the required cashier collection behavior; Pharmacy POS and sale adjustment/return suite passed.
+- No Part 1C work started.

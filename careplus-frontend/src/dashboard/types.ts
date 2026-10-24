@@ -229,7 +229,8 @@ export interface StockMovement {
   staff: string
 }
 
-export type InvoiceStatus = "Paid" | "Partial" | "Unpaid" | "Void"
+export type InvoiceStatus = "Paid" | "Partial" | "Refunded" | "Partially Refunded" | "Unpaid" | "Void"
+export type InvoiceDepartment = "RECEPTION" | "LAB" | "PHARMACY" | "ULTRASOUND" | "IPD"
 
 export interface InvoiceLineItem {
   id: string
@@ -242,17 +243,20 @@ export interface InvoiceLineItem {
 
 export interface Payment {
   id: string
+  type?: "PAYMENT" | "REFUND"
   amount: number
   method: "Cash" | "Card" | "Bank Transfer" | "Mobile Wallet" | "Online"
   date: string
   receivedBy?: string
   notes?: string
+  reason?: string
   reversed?: boolean
 }
 
 export interface Invoice {
   id: string
   invoiceNumber?: string
+  department?: InvoiceDepartment | null
   grandTotal?: number
   paidAmount?: number
   balanceAmount?: number

@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { InvoiceDepartment, Prisma } from "@prisma/client";
 import { env } from "@config/env";
 
 /**
@@ -46,6 +46,33 @@ export async function generateInvoiceNumber(tx: Prisma.TransactionClient): Promi
       return invoiceNumber;
     }
   }
+}
+
+const invoiceDepartmentPrefixes: Record<InvoiceDepartment, string> = {
+  RECEPTION: "OPD",
+  LAB: "LAB",
+  PHARMACY: "PHARM",
+  ULTRASOUND: "USG",
+  IPD: "IPD",
+};
+
+export async function generateDepartmentInvoiceNumber(
+  tx: Prisma.TransactionClient,
+  department: InvoiceDepartment,
+  date = new Date(),
+): Promise<string> {
+  const year = date.getFullYear();
+  const sequence = await tx.invoiceDepartmentSequence.upsert({
+    where: { department_year: { department, year } },
+    create: { department, year, counter: 1 },
+    update: { counter: { increment: 1 } },
+  });
+  const number = `${invoiceDepartmentPrefixes[department]}-${year}-${String(sequence.counter).padStart(6, "0")}`;
+  const exists = await tx.invoice.findUnique({ where: { invoiceNumber: number }, select: { id: true } });
+  if (exists) {
+    return generateDepartmentInvoiceNumber(tx, department, date);
+  }
+  return number;
 }
 
 /**

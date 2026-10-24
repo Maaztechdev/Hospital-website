@@ -20,6 +20,7 @@ describe("billing invoice audit atomicity", () => {
         { sub: admin.id, role: "ADMIN" as Role, email: admin.email },
         {
           patientId: patient.id,
+          department: "RECEPTION",
           items: [{
             itemType: "CONSULTATION",
             description: "Audit atomicity test",

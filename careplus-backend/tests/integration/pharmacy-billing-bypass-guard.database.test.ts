@@ -80,6 +80,7 @@ describe("Pharmacy billing bypass guard", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         patientId: fixture.patientId,
+        department: "RECEPTION",
         items: [
           {
             itemType: "CONSULTATION",
@@ -124,7 +125,7 @@ describe("Pharmacy billing bypass guard", () => {
     }
   });
 
-  it("guards POST /billing/invoices/:id/payments against pharmacy sale invoices (409 Conflict)", async () => {
+  it("allows cashier payment collection against an existing pharmacy credit invoice", async () => {
     const res = await request(app)
       .post(`${api}/billing/invoices/${fixture.invoiceId}/payments`)
       .set("Authorization", `Bearer ${token}`)
@@ -133,10 +134,9 @@ describe("Pharmacy billing bypass guard", () => {
         amount: 50,
       });
 
-    expect(res.status).toBe(409);
-    expect(res.body.error?.message || res.body.message).toMatch(
-      /Pharmacy sale invoices must be paid through the pharmacy module or pharmacy Khata ledger/i
-    );
+    expect(res.status).toBe(200);
+    expect(Number(res.body.data.paidAmount)).toBe(50);
+    expect(Number(res.body.data.balanceAmount)).toBe(150);
   });
 
   it("guards POST /billing/invoices against direct medicine billing (409 Conflict)", async () => {
@@ -145,6 +145,7 @@ describe("Pharmacy billing bypass guard", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         patientId: fixture.patientId,
+        department: "RECEPTION",
         items: [
           {
             itemType: "MEDICINE",

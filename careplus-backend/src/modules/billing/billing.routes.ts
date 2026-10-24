@@ -1,4 +1,5 @@
 import { Request, Response, Router } from "express";
+import { InvoiceDepartment, Role } from "@prisma/client";
 import { asyncHandler } from "@common/utils/asyncHandler";
 import { sendSuccess, paginationMeta } from "@common/utils/apiResponse";
 import { getPageParams } from "@common/utils/pagination";
@@ -7,14 +8,33 @@ import { authenticate } from "@common/middleware/authenticate";
 import { requireRole } from "@common/middleware/requireRole";
 import { validate } from "@common/middleware/validate";
 import { billingService } from "./billing.service";
-import { createInvoiceSchema, idParamSchema, listInvoicesQuerySchema, recordPaymentSchema, voidInvoiceSchema } from "./billing.validators";
+import {
+  billingDateRangeSchema,
+  createInvoiceSchema,
+  idParamSchema,
+  listInvoicesQuerySchema,
+  recordPaymentSchema,
+  refundInvoiceSchema,
+  voidInvoiceSchema,
+} from "./billing.validators";
 
 export const billingController = {
   list: asyncHandler(async (req: Request, res: Response) => {
     const page = getPageParams(req);
-    const { patientId, status, search, itemType } = req.query as Record<string, string | undefined>;
+    const { patientId, status, search, itemType, department, dateFrom, dateTo, createdBy } = req.query as Record<string, string | undefined>;
     if (!req.user) throw new UnauthorizedError();
-    const { items, total } = await billingService.list(req.user, { ...page, patientId, status, search, itemType });
+    const { items, total } = await billingService.list(req.user, { ...page, patientId, status, search, itemType, department: department as InvoiceDepartment | undefined, dateFrom, dateTo, createdBy });
+    sendSuccess(res, 200, { data: items, pagination: { ...paginationMeta(page.page, page.limit, total), pageSize: page.limit } });
+  }),
+  summary: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    const { dateFrom, dateTo } = req.query as Record<string, string | undefined>;
+    sendSuccess(res, 200, { data: await billingService.summary(req.user, { dateFrom, dateTo }) });
+  }),
+  history: asyncHandler(async (req: Request, res: Response) => {
+    const page = getPageParams(req);
+    if (!req.user) throw new UnauthorizedError();
+    const { items, total } = await billingService.history(req.user, page);
     sendSuccess(res, 200, { data: items, pagination: { ...paginationMeta(page.page, page.limit, total), pageSize: page.limit } });
   }),
   getById: asyncHandler(async (req: Request, res: Response) => {
@@ -31,6 +51,11 @@ export const billingController = {
     const invoice = await billingService.recordPayment(req.user, req.params.id, req.body, req);
     sendSuccess(res, 200, { data: invoice, message: "Payment recorded" });
   }),
+  refund: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    const invoice = await billingService.refund(req.user, req.params.id, req.body, req);
+    sendSuccess(res, 200, { data: invoice, message: "Refund recorded" });
+  }),
   voidInvoice: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
     const invoice = await billingService.voidInvoice(req.user, req.params.id, req.body.reason, req);
@@ -41,19 +66,37 @@ export const billingController = {
 const router = Router();
 router.use(authenticate);
 
-router.get("/invoices", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]), validate({ query: listInvoicesQuerySchema }), billingController.list);
-router.get("/invoices/:id", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]), validate({ params: idParamSchema }), billingController.getById);
+const billingRoles: Role[] = [
+  "ADMIN",
+  "BILLING_MANAGER",
+  "RECEPTIONIST",
+  "LAB_TECHNICIAN",
+  "PHARMACIST",
+  "ULTRASOUND_TECH",
+  "ULTRASOUND_TECHNICIAN",
+];
+
+router.get("/summary", requireRole(["ADMIN", "BILLING_MANAGER"]), validate({ query: billingDateRangeSchema }), billingController.summary);
+router.get("/history", requireRole(["ADMIN", "BILLING_MANAGER"]), billingController.history);
+router.get("/invoices", requireRole(billingRoles), validate({ query: listInvoicesQuerySchema }), billingController.list);
+router.get("/invoices/:id", requireRole(billingRoles), validate({ params: idParamSchema }), billingController.getById);
 router.post(
   "/invoices",
-  requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]),
+  requireRole(billingRoles),
   validate({ body: createInvoiceSchema }),
   billingController.create
 );
 router.post(
   "/invoices/:id/payments",
-  requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "LAB_TECHNICIAN", "PHARMACIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"]),
+  requireRole(billingRoles),
   validate({ params: idParamSchema, body: recordPaymentSchema }),
   billingController.recordPayment
+);
+router.post(
+  "/invoices/:id/refunds",
+  requireRole(["ADMIN", "BILLING_MANAGER"]),
+  validate({ params: idParamSchema, body: refundInvoiceSchema }),
+  billingController.refund
 );
 router.post(
   "/invoices/:id/void",

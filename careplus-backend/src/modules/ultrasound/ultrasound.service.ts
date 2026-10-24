@@ -6,7 +6,7 @@ import { writeAuditLog } from "@common/utils/auditLog";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { getActorDoctorId } from "@common/utils/recordAuthorization";
 import { notifyUser } from "@common/utils/notify";
-import { generateInvoiceNumber } from "@common/utils/sequenceGenerators";
+import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { assertAmendmentReason, assertUltrasoundTransitionAllowed } from "./ultrasoundWorkflow";
 
 async function getActorUltrasoundDoctorId(actor: AccessTokenPayload): Promise<string> {
@@ -509,13 +509,14 @@ export const ultrasoundService = {
         notes: input.notes,
         consultationId: input.consultationId,
       } });
-      const invoiceNumber = await generateInvoiceNumber(tx);
+      const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "ULTRASOUND");
       const grandTotal = Math.max(0, Math.round(feeAmount - discountAmount));
       const invoice = await tx.invoice.create({
         data: {
           invoiceNumber,
           patientId: input.patientId,
           createdBy: actor.sub,
+          department: "ULTRASOUND",
           status: grandTotal === 0 ? "PAID" : "UNPAID",
           subtotal: Math.round(feeAmount),
           discountAmount,
@@ -525,7 +526,17 @@ export const ultrasoundService = {
           grandTotal,
           paidAmount: 0,
           balanceAmount: grandTotal,
-          items: { create: { itemType: "ULTRASOUND", description: `${input.examType} ultrasound`, quantity: 1, unitPrice: Math.round(feeAmount), discount: discountAmount, subtotal: grandTotal } },
+          items: { create: {
+            itemType: "ULTRASOUND",
+            description: `${input.examType} ultrasound`,
+            quantity: 1,
+            unitPrice: Math.round(feeAmount),
+            discount: discountAmount,
+            subtotal: grandTotal,
+            sourceType: "ULTRASOUND_ORDER",
+            sourceId: order.id,
+            sourceDepartment: "ULTRASOUND",
+          } },
         },
       });
       const linkedOrder = await tx.ultrasoundOrder.update({ where: { id: order.id }, data: { invoiceId: invoice.id }, include });

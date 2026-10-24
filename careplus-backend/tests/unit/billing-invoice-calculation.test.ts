@@ -30,7 +30,7 @@ describe("invoice line validation and PKR calculations", () => {
   });
 
   it("requires a non-empty description and a positive price at the API boundary", () => {
-    const validRequest = { patientId: "d9428888-f536-4b21-bb00-fd3c6d0438d8", items: [baseItem] };
+    const validRequest = { patientId: "d9428888-f536-4b21-bb00-fd3c6d0438d8", department: "RECEPTION", items: [baseItem] };
     expect(createInvoiceSchema.safeParse(validRequest).success).toBe(true);
     expect(createInvoiceSchema.safeParse({ ...validRequest, items: [{ ...baseItem, description: "  " }] }).success).toBe(false);
     expect(createInvoiceSchema.safeParse({ ...validRequest, items: [{ ...baseItem, unitPrice: 0 }] }).success).toBe(false);
@@ -39,6 +39,7 @@ describe("invoice line validation and PKR calculations", () => {
   it("allows discounts equal to the subtotal and rejects discounts one paisa over", () => {
     const validRequest = {
       patientId: "d9428888-f536-4b21-bb00-fd3c6d0438d8",
+      department: "RECEPTION",
       items: [{ ...baseItem, unitPrice: 100 }],
     };
 

@@ -13,6 +13,8 @@ import { BarChartWidget } from "@/dashboard/components/charts/Charts"
 import { CreateInvoiceModal } from "@/dashboard/pages/billing/CreateInvoiceModal"
 import { api, toInvoice, type ApiError } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
+import type { ApiInvoiceDepartment } from "@/lib/api"
+import { useDashboard } from "@/dashboard/store/DashboardContext"
 
 function invoiceTotal(items: { qty: number; unitPrice: number; discount: number }[]) {
   return items.reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
@@ -20,10 +22,14 @@ function invoiceTotal(items: { qty: number; unitPrice: number; discount: number 
 
 export default function BillingDashboard() {
   const { toast } = useToast()
+  const { currentUser } = useDashboard()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [search, setSearch] = React.useState("")
   const [statusFilter, setStatusFilter] = React.useState("all")
+  const [departmentFilter, setDepartmentFilter] = React.useState("all")
+  const [dateFrom, setDateFrom] = React.useState("")
+  const [dateTo, setDateTo] = React.useState("")
   const [createOpen, setCreateOpen] = React.useState(false)
   const [todayRevenue, setTodayRevenue] = React.useState<Awaited<ReturnType<typeof api.getReportsRevenueSummary>> | null>(null)
   const [invoicePage, setInvoicePage] = React.useState<Awaited<ReturnType<typeof api.listInvoicesPage>> | null>(null)
@@ -33,6 +39,17 @@ export default function BillingDashboard() {
   const filtered = React.useMemo(() => invoicePage?.data.map((invoice) => toInvoice(invoice)) ?? [], [invoicePage])
   const totalInvoices = invoicePage?.pagination.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalInvoices / pageSize))
+  const availableDepartments: ApiInvoiceDepartment[] = currentUser?.role === "admin" || currentUser?.role === "billing_manager"
+    ? ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND", "IPD"]
+    : currentUser?.role === "receptionist"
+      ? ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND"]
+      : currentUser?.role === "lab_technician"
+        ? ["LAB"]
+        : currentUser?.role === "pharmacist"
+          ? ["PHARMACY"]
+          : currentUser?.role === "ultrasound_tech" || currentUser?.role === "ultrasound_technician"
+            ? ["ULTRASOUND"]
+            : []
 
   React.useEffect(() => {
     let cancelled = false
@@ -40,6 +57,9 @@ export default function BillingDashboard() {
     api.listInvoicesPage({
       search: search.trim() || undefined,
       status: statusFilter === "all" ? undefined : statusFilter,
+      department: departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
       page,
       pageSize,
     })
@@ -49,7 +69,7 @@ export default function BillingDashboard() {
       })
       .finally(() => { if (!cancelled) setInvoiceLoading(false) })
     return () => { cancelled = true }
-  }, [page, pageSize, search, statusFilter, toast])
+  }, [page, pageSize, search, statusFilter, departmentFilter, dateFrom, dateTo, toast])
 
   const today = getHospitalDateKey()
   React.useEffect(() => {
@@ -87,9 +107,28 @@ export default function BillingDashboard() {
         </CardContent>
       </Card>
 
-      <FilterBar search={search} onSearchChange={(value) => { setSearch(value); setPage(1) }} searchPlaceholder="Search invoice, patient, or MR number…">
-        <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "VOID", label: "Void" }]} />
-      </FilterBar>
+      <div className="flex flex-col gap-3">
+        <FilterBar search={search} onSearchChange={(value) => { setSearch(value); setPage(1) }} searchPlaceholder="Search invoice, patient, or MR number…">
+          <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "REFUNDED", label: "Refunded" }, { value: "PARTIALLY_REFUNDED", label: "Partially refunded" }, { value: "VOID", label: "Void" }]} />
+          <FilterSelect label="Department" value={departmentFilter} onChange={(value) => { setDepartmentFilter(value); setPage(1) }} options={[
+            { value: "all", label: "All departments" },
+            ...availableDepartments.map((department) => ({
+              value: department,
+              label: department === "RECEPTION" ? "Reception" : department === "IPD" ? "IPD" : department[0] + department.slice(1).toLowerCase(),
+            })),
+          ]} />
+        </FilterBar>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-xs text-[var(--cp-ink-soft)]">
+            Date from
+            <input aria-label="Date from" type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setPage(1) }} className="h-9 rounded-md border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 text-sm text-[var(--cp-ink)]" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-[var(--cp-ink-soft)]">
+            Date to
+            <input aria-label="Date to" type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setPage(1) }} className="h-9 rounded-md border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 text-sm text-[var(--cp-ink)]" />
+          </label>
+        </div>
+      </div>
 
       <DataTable
         rows={filtered}
@@ -103,10 +142,11 @@ export default function BillingDashboard() {
         rowTone={(i) => toneFor(i.status)}
         columns={[
           { key: "invoiceNumber", header: "Invoice", render: (i) => <span className="cp-tabular text-xs font-medium">{i.invoiceNumber ?? "Invoice"}</span> },
+          { key: "department", header: "Department", render: (i) => i.department ?? "Reception" },
           { key: "patient", header: "Patient", render: (i) => <div><p className="font-medium">{i.patientName}</p><p className="cp-tabular text-xs text-[var(--cp-ink-faint)]">{i.mrNumber}</p></div> },
           { key: "date", header: "Date", render: (i) => formatDate(i.date), hideOnMobile: true },
           { key: "total", header: "Total", render: (i) => <span className="cp-tabular font-semibold">{formatCurrency(invoiceTotal(i.lineItems))}</span> },
-          { key: "paid", header: "Paid", render: (i) => <span className="cp-tabular">{formatCurrency(i.payments.reduce((s, p) => s + p.amount, 0))}</span>, hideOnMobile: true },
+          { key: "paid", header: "Net collected", render: (i) => <span className="cp-tabular">{formatCurrency(i.payments.reduce((s, p) => s + (p.type === "REFUND" ? -p.amount : p.amount), 0))}</span>, hideOnMobile: true },
           { key: "status", header: "Status", render: (i) => <StatusBadge status={i.status} /> },
         ]}
       />
@@ -120,7 +160,7 @@ export default function BillingDashboard() {
         </div>
       )}
 
-      <CreateInvoiceModal open={createOpen} onClose={() => setCreateOpen(false)} prefillMR={params.get("mr") ?? undefined} />
+      <CreateInvoiceModal open={createOpen} onClose={() => setCreateOpen(false)} prefillMR={params.get("mr") ?? undefined} appointmentId={params.get("appointmentId") ?? undefined} />
     </div>
   )
 }

@@ -43,7 +43,7 @@ export default function InvoiceDetail() {
   if (!invoice) return <NotPermitted />
   const patient = patients.find((p) => p.mrNumber === invoice.mrNumber)
   const total = invoice.grandTotal ?? invoice.lineItems.reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
-  const paid = invoice.paidAmount ?? invoice.payments.reduce((s, p) => s + p.amount, 0)
+  const paid = invoice.paidAmount ?? invoice.payments.reduce((s, p) => s + (p.type === "REFUND" ? -p.amount : p.amount), 0)
   const balance = invoice.balanceAmount ?? total - paid
   const printStatus = invoice.status === "Paid" ? "PAID" : invoice.status === "Partial" ? "PARTIAL" : invoice.status === "Void" ? "VOID" : "UNPAID"
   const subtotal = invoice.lineItems.reduce((sum, item) => sum + item.qty * item.unitPrice, 0)
@@ -195,8 +195,8 @@ export default function InvoiceDetail() {
             <h2>Payment History</h2>
             {invoice.payments.length > 0 ? (
               <table className="invoice-print-items invoice-print-payment-table">
-                <thead><tr><th>Date</th><th className="number">Amount</th><th>Method</th><th>Received By</th><th>Notes</th></tr></thead>
-                <tbody>{invoice.payments.map((payment) => <tr key={payment.id}><td>{formatDateTime(payment.date)}</td><td className="number">{formatCurrency(payment.amount)}</td><td>{payment.method}</td><td>{payment.receivedBy ?? "—"}</td><td>{payment.notes ?? "—"}</td></tr>)}</tbody>
+                <thead><tr><th>Date</th><th>Type</th><th className="number">Amount</th><th>Method</th><th>Received By</th><th>Notes</th></tr></thead>
+                <tbody>{invoice.payments.map((payment) => <tr key={payment.id}><td>{formatDateTime(payment.date)}</td><td>{payment.type === "REFUND" ? "Refund" : "Payment"}</td><td className="number">{formatCurrency(payment.amount)}</td><td>{payment.method}</td><td>{payment.receivedBy ?? "—"}</td><td>{payment.reason ?? payment.notes ?? "—"}</td></tr>)}</tbody>
               </table>
             ) : <p>No payments recorded.</p>}
           </section>
@@ -269,11 +269,11 @@ export default function InvoiceDetail() {
                 {invoice.payments.map((payment) => (
                   <tr key={payment.id} className="border-b border-[var(--cp-border)] last:border-0">
                     <td className="py-2 pr-4">{formatDateTime(payment.date)}</td>
-                    <td className="cp-tabular pr-4 font-semibold">{formatCurrency(payment.amount)}</td>
+                    <td className="cp-tabular pr-4 font-semibold">{payment.type === "REFUND" ? `-${formatCurrency(payment.amount)}` : formatCurrency(payment.amount)}</td>
                     <td className="pr-4">{payment.method}</td>
                     <td className="pr-4">{payment.receivedBy ?? "—"}</td>
-                    <td className={`pr-4 font-medium ${payment.reversed ? "text-[var(--cp-critical)]" : "text-[var(--cp-success)]"}`}>{payment.reversed ? "Reversed" : "Collected"}</td>
-                    <td>{payment.notes ?? "—"}</td>
+                    <td className={`pr-4 font-medium ${payment.reversed || payment.type === "REFUND" ? "text-[var(--cp-critical)]" : "text-[var(--cp-success)]"}`}>{payment.reversed ? "Reversed" : payment.type === "REFUND" ? "Refunded" : "Collected"}</td>
+                    <td>{payment.reason ?? payment.notes ?? "—"}</td>
                   </tr>
                 ))}
                 {invoice.payments.length === 0 && <tr><td colSpan={6} className="py-3 text-[var(--cp-ink-soft)]">No payments recorded yet.</td></tr>}

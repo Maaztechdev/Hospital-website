@@ -240,11 +240,25 @@ async function createBilledLabOrders(
       }
     }
 
-    const price = Number(selectedPackage?.price ?? selectedTests[0].price);
+    const invoiceItems = selectedPackage
+      ? [{
+          description: `Lab package: ${selectedPackage.name}`,
+          unitPrice: Number(selectedPackage.price),
+          quantity: 1,
+          sourceType: "LAB_PACKAGE",
+          sourceId: selectedPackage.id,
+        }]
+      : selectedTests.map((t) => ({
+          description: t.testName,
+          unitPrice: Number(t.price),
+          quantity: 1,
+          sourceType: "LAB_TEST",
+          sourceId: t.id,
+        }));
+
     const invoice = await createLabInvoiceInTransaction(tx, {
       patientId: input.patientId,
-      description: selectedPackage ? `Lab package: ${selectedPackage.name}` : selectedTests[0].testName,
-      unitPrice: price,
+      items: invoiceItems,
       discountPercent,
       discountReason: input.discountReason?.trim(),
       discountAppliedBy: discountPercent > 0 ? actor.sub : undefined,
@@ -939,6 +953,112 @@ export const labService = {
         throw new ConflictError(`Cannot move order from ${current.status} to ${status}`);
       }
       if (status === "SAMPLE_COLLECTED") await ensureLabPaymentBeforeCollection(tx, id);
+  async generateOrderInvoice(
+    actor: AccessTokenPayload,
+    orderId: string,
+    input?: { discountPercent?: number; discountReason?: string },
+    req?: Request
+  ) {
+    const order = await prisma.labOrder.findUnique({
+      where: { id: orderId },
+      include: {
+        test: true,
+        patient: true,
+        invoice: {
+          include: {
+            items: true,
+            payments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+          },
+        },
+      },
+    });
+    if (!order) throw new NotFoundError("Lab order not found");
+    if (order.invoice && order.invoice.status !== "VOID") {
+      return order.invoice;
+    }
+
+    const discountPercent = input?.discountPercent ?? 0;
+    let discountApprovedBy: string | undefined;
+    if (discountPercent > 0) {
+      if (!input?.discountReason?.trim()) throw new BadRequestError("A reason is required for a Lab discount");
+      const limit = await labDiscountLimit(prisma);
+      if (discountPercent > limit) {
+        discountApprovedBy = actor.role === "ADMIN"
+          ? actor.sub
+          : await getApprovingAdminId(req?.get("X-Discount-Approval-Token"), req?.get("X-Discount-Approval-Pin"));
+      }
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const invoice = await createLabInvoiceInTransaction(tx, {
+        patientId: order.patientId,
+        items: [{
+          description: order.test.testName,
+          unitPrice: Number(order.test.price),
+          quantity: 1,
+        }],
+        discountPercent,
+        discountReason: input?.discountReason?.trim(),
+        discountAppliedBy: discountPercent > 0 ? actor.sub : undefined,
+        discountApprovedBy,
+        createdBy: actor.sub,
+      });
+
+      await tx.labOrder.update({
+        where: { id: orderId },
+        data: { invoiceId: invoice.id },
+      });
+
+      const receivableAccount = await tx.labLedgerAccount.upsert({
+        where: { patientId: order.patient.id },
+        create: {
+          type: "RECEIVABLE",
+          partyType: "PATIENT",
+          patientId: order.patient.id,
+          partyName: `${order.patient.firstName} ${order.patient.lastName}`.trim(),
+          partyPhone: order.patient.phone,
+          createdBy: actor.sub,
+        },
+        update: {},
+      });
+
+      if (Number(invoice.balanceAmount) > 0) {
+        await appendLabLedgerEntry(tx, {
+          accountId: receivableAccount.id,
+          type: "INVOICE_CHARGE",
+          amount: Number(invoice.balanceAmount),
+          invoiceId: invoice.id,
+          notes: `Lab invoice ${invoice.invoiceNumber} for order ${order.orderNumber}`,
+          createdBy: actor.sub,
+        });
+      }
+
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "UPDATE",
+        module: "lab",
+        entityType: "LabOrder",
+        entityId: order.id,
+        newValues: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber },
+        req,
+      }, tx);
+
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "CREATE",
+        module: "billing",
+        entityType: "Invoice",
+        entityId: invoice.id,
+        newValues: invoice,
+        req,
+      }, tx);
+
+      return invoice;
+    });
+
+    return result;
+  },
+
       if (status === "SAMPLE_COLLECTED") {
         const openRejection = await tx.labSampleRejection.findFirst({
           where: { labOrderId: id, recollectedAt: null },

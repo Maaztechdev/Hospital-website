@@ -1,9 +1,9 @@
-import { PaymentMethod, Prisma } from "@prisma/client";
+import { InvoiceDepartment, InvoiceStatus, PaymentMethod, Prisma } from "@prisma/client";
 import { Request } from "express";
 import { prisma } from "@config/prisma";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
-import { generateInvoiceNumber } from "@common/utils/sequenceGenerators";
+import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
 import { assertPatientAccess } from "@common/utils/recordAuthorization";
@@ -17,6 +17,9 @@ interface InvoiceItemInput {
   unitPrice: number;
   discount: number;
   discountType?: "FLAT" | "PERCENTAGE";
+  sourceType?: string;
+  sourceId?: string;
+  sourceDepartment?: InvoiceDepartment;
 }
 
 export function calculateInvoiceItems(items: InvoiceItemInput[]) {
@@ -71,7 +74,7 @@ export async function createLabInvoiceInTransaction(
     patientId: string;
     description?: string;
     unitPrice?: number;
-    items?: Array<{ description: string; unitPrice: number; quantity?: number }>;
+    items?: Array<{ description: string; unitPrice: number; quantity?: number; sourceType?: string; sourceId?: string }>;
     discountPercent: number;
     discountReason?: string;
     discountAppliedBy?: string;
@@ -88,6 +91,8 @@ export async function createLabInvoiceInTransaction(
         unitPrice: i.unitPrice,
         discount: input.discountPercent,
         discountType: "PERCENTAGE",
+        sourceType: i.sourceType,
+        sourceId: i.sourceId,
       }))
     : [{
         itemType: "LAB",
@@ -100,12 +105,13 @@ export async function createLabInvoiceInTransaction(
 
   const calculatedItems = calculateInvoiceItems(lineInputs);
   const { subtotal, discountAmount, grandTotal } = calculateInvoiceAmounts(calculatedItems);
-  const invoiceNumber = await generateInvoiceNumber(tx);
+  const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "LAB");
   return tx.invoice.create({
     data: {
       invoiceNumber,
       patientId: input.patientId,
       createdBy: input.createdBy,
+      department: "LAB",
       status: grandTotal.isZero() ? "PAID" : "UNPAID",
       subtotal,
       discountAmount,
@@ -125,6 +131,9 @@ export async function createLabInvoiceInTransaction(
           unitPrice: item.unitPrice,
           discount: item.discount,
           subtotal: item.subtotal,
+          sourceType: item.sourceType ?? (input.labPackageId ? "LAB_PACKAGE" : "LAB_TEST"),
+          sourceId: item.sourceId ?? input.labPackageId,
+          sourceDepartment: "LAB",
         })),
       },
     },
@@ -175,11 +184,79 @@ export function canRecordInvoicePayment(
   return false;
 }
 
+const billingDepartmentsByRole: Partial<Record<string, InvoiceDepartment[]>> = {
+  RECEPTIONIST: ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND"],
+  LAB_TECHNICIAN: ["LAB"],
+  PHARMACIST: ["PHARMACY"],
+  ULTRASOUND_TECH: ["ULTRASOUND"],
+  ULTRASOUND_TECHNICIAN: ["ULTRASOUND"],
+};
+
+const billingRoles = new Set([
+  "ADMIN",
+  "BILLING_MANAGER",
+  "RECEPTIONIST",
+  "LAB_TECHNICIAN",
+  "PHARMACIST",
+  "ULTRASOUND_TECH",
+  "ULTRASOUND_TECHNICIAN",
+]);
+
+function requireBillingAccess(role: string) {
+  if (!billingRoles.has(role)) {
+    throw new ForbiddenError("You are not authorized to access billing");
+  }
+}
+
+function canAccessDepartment(role: string, department: InvoiceDepartment) {
+  return role === "ADMIN" || role === "BILLING_MANAGER" || billingDepartmentsByRole[role]?.includes(department) === true;
+}
+
+function canCreateDepartmentInvoice(role: string, department: InvoiceDepartment) {
+  if (role === "RECEPTIONIST") return department === "RECEPTION";
+  return canAccessDepartment(role, department);
+}
+
+function requireDepartmentAccess(role: string, department: InvoiceDepartment) {
+  if (!canAccessDepartment(role, department)) {
+    throw new ForbiddenError("You are not authorized to access billing for this department");
+  }
+}
+
+function invoiceDepartment(invoice: { department: InvoiceDepartment | null }) {
+  return invoice.department ?? "RECEPTION";
+}
+
+function dateRange(dateFrom?: string, dateTo?: string): Prisma.DateTimeFilter | undefined {
+  if (!dateFrom && !dateTo) return undefined;
+  return {
+    ...(dateFrom ? { gte: new Date(`${dateFrom}T00:00:00.000+05:00`) } : {}),
+    ...(dateTo ? { lt: new Date(new Date(`${dateTo}T00:00:00.000+05:00`).getTime() + 86400000) } : {}),
+  };
+}
+
 export const billingService = {
-  async list(actor: AccessTokenPayload, params: PageParams & { patientId?: string; status?: string; search?: string; itemType?: string }) {
+  async list(actor: AccessTokenPayload, params: PageParams & {
+    patientId?: string;
+    status?: string;
+    search?: string;
+    itemType?: string;
+    department?: InvoiceDepartment;
+    dateFrom?: string;
+    dateTo?: string;
+    createdBy?: string;
+  }) {
+    requireBillingAccess(actor.role);
     if (params.patientId) await assertPatientAccess(actor, params.patientId);
+    if (params.department) requireDepartmentAccess(actor.role, params.department);
+    const allowedDepartments = billingDepartmentsByRole[actor.role];
+    const createdAt = dateRange(params.dateFrom, params.dateTo);
     const where: Prisma.InvoiceWhereInput = {
+      ...(allowedDepartments ? { department: { in: allowedDepartments } } : {}),
+      ...(params.department ? { department: params.department } : {}),
       ...(params.patientId ? { patientId: params.patientId } : {}),
+      ...(params.createdBy ? { createdBy: params.createdBy } : {}),
+      ...(createdAt ? { createdAt } : {}),
       ...(params.status ? {
         status: params.status === "UNPAID"
           ? { in: ["UNPAID", "FINALIZED", "DRAFT"] }
@@ -203,8 +280,9 @@ export const billingService = {
   },
 
   async getById(actor: AccessTokenPayload, id: string) {
-    const invoice = await prisma.invoice.findUnique({ where: { id }, include: { patient: { select: { id: true, mrNumber: true, firstName: true, lastName: true } }, items: true, payments: true } });
+    const invoice = await prisma.invoice.findUnique({ where: { id }, include: { patient: { select: { id: true, mrNumber: true, firstName: true, lastName: true } }, items: true, payments: { orderBy: { paymentDate: "asc" } } } });
     if (!invoice) throw new NotFoundError("Invoice not found");
+    requireDepartmentAccess(actor.role, invoiceDepartment(invoice));
     if (invoice.patientId) await assertPatientAccess(actor, invoice.patientId);
     const users = await prisma.user.findMany({
       where: { id: { in: [...new Set([...invoice.payments.map((payment) => payment.createdBy), ...(invoice.voidedBy ? [invoice.voidedBy] : [])])] } },
@@ -224,9 +302,23 @@ export const billingService = {
 
   async create(
     actor: AccessTokenPayload,
-    input: { patientId: string; items: InvoiceItemInput[]; discountAmount?: number; discountType?: string; discountReason?: string; taxAmount?: number },
+    input: {
+      patientId: string;
+      department: InvoiceDepartment;
+      appointmentId?: string;
+      admissionId?: string;
+      items: InvoiceItemInput[];
+      discountAmount?: number;
+      discountType?: string;
+      discountReason?: string;
+      taxAmount?: number;
+    },
     req?: Request
   ) {
+    requireBillingAccess(actor.role);
+    if (!canCreateDepartmentInvoice(actor.role, input.department)) {
+      throw new ForbiddenError("You are not authorized to create invoices for this department");
+    }
     const patient = await prisma.patient.findFirst({ where: { id: input.patientId, deletedAt: null } });
     if (!patient) throw new NotFoundError("Patient not found");
     if (input.items.some((item) => item.itemType === "MEDICINE")) {
@@ -241,11 +333,14 @@ export const billingService = {
     );
 
     return prisma.$transaction(async (tx) => {
-      const invoiceNumber = await generateInvoiceNumber(tx);
+      const invoiceNumber = await generateDepartmentInvoiceNumber(tx, input.department);
       const invoice = await tx.invoice.create({
         data: {
           invoiceNumber,
           patientId: input.patientId,
+          department: input.department,
+          appointmentId: input.appointmentId,
+          admissionId: input.admissionId,
           createdBy: actor.sub,
           status: "FINALIZED",
           subtotal,
@@ -256,7 +351,17 @@ export const billingService = {
           grandTotal,
           paidAmount: 0,
           balanceAmount: grandTotal,
-          items: { create: itemsWithSubtotal.map((i) => ({ itemType: i.itemType as never, description: i.description, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount, subtotal: i.subtotal })) },
+          items: { create: itemsWithSubtotal.map((i) => ({
+            itemType: i.itemType as never,
+            description: i.description,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+            discount: i.discount,
+            subtotal: i.subtotal,
+            sourceType: i.sourceType ?? (input.appointmentId ? "APPOINTMENT" : undefined),
+            sourceId: i.sourceId ?? input.appointmentId,
+            sourceDepartment: i.sourceDepartment ?? input.department,
+          })) },
         },
         include: { items: true },
       });
@@ -297,14 +402,12 @@ export const billingService = {
       });
       if (!invoice) throw new NotFoundError("Invoice not found");
       if (invoice.patientId) await assertPatientAccess(actor, invoice.patientId);
-      if (!canRecordInvoicePayment(actor.role, invoice)) {
+      requireDepartmentAccess(actor.role, invoiceDepartment(invoice));
+      if (!invoice.department && !canRecordInvoicePayment(actor.role, invoice)) {
         throw new ForbiddenError("You are not authorized to record payments for this invoice");
       }
       if (invoice.status === "VOID") throw new ConflictError("Cannot record payment on a voided invoice");
       if (invoice.status === "PAID") throw new ConflictError("Invoice is already fully paid");
-      if ((invoice.pharmacySale || invoice.pharmacyLedgerEntries.length > 0 || invoice.items.some((item) => item.itemType === "MEDICINE")) && actor.role !== "PHARMACIST") {
-        throw new ConflictError("Pharmacy sale invoices must be paid through the pharmacy module or pharmacy Khata ledger.");
-      }
 
       const amount = roundMoney(input.amount);
       const balance = roundMoney(invoice.balanceAmount);
@@ -317,6 +420,7 @@ export const billingService = {
           invoiceId,
           paymentMethod: input.paymentMethod as never,
           amount,
+          type: "PAYMENT",
           referenceNumber: input.referenceNumber,
           notes: input.notes,
           createdBy: actor.sub,
@@ -333,7 +437,7 @@ export const billingService = {
         data: { paidAmount: newPaidAmount, balanceAmount: newBalance.gt(0) ? newBalance : roundMoney(0), status: newStatus },
       });
 
-      if (actor.role === "PHARMACIST" && isPharmacyInvoice(invoice)) {
+      if (isPharmacyInvoice(invoice)) {
         const creditEntry = await tx.pharmacyLedgerEntry.findFirst({
           where: { invoiceId, type: "SALE_ON_CREDIT" },
           select: { accountId: true },
@@ -373,11 +477,86 @@ export const billingService = {
     });
   },
 
+  async refund(
+    actor: AccessTokenPayload,
+    invoiceId: string,
+    input: { paymentMethod: string; amount: number; reason: string; referenceNumber?: string; notes?: string },
+    req?: Request,
+  ) {
+    if (actor.role !== "ADMIN" && actor.role !== "BILLING_MANAGER") {
+      throw new ForbiddenError("Only Admin or Billing Manager may refund an invoice.");
+    }
+    const reason = input.reason.trim();
+    if (!reason) throw new BadRequestError("A reason is required to refund an invoice.");
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "invoices" WHERE "id" = ${invoiceId} FOR UPDATE`;
+      const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
+      if (!invoice) throw new NotFoundError("Invoice not found");
+      if (invoice.patientId) await assertPatientAccess(actor, invoice.patientId);
+      if (invoice.status === "VOID") throw new ConflictError("Cannot refund a voided invoice.");
+
+      const priorPayments = await tx.payment.aggregate({
+        where: { invoiceId, deletedAt: null, type: "PAYMENT" },
+        _sum: { amount: true },
+      });
+      const priorRefunds = await tx.payment.aggregate({
+        where: { invoiceId, deletedAt: null, type: "REFUND" },
+        _sum: { amount: true },
+      });
+      const netPaid = roundMoney(
+        new Prisma.Decimal(priorPayments._sum.amount ?? 0).minus(priorRefunds._sum.amount ?? 0),
+      );
+      const amount = roundMoney(input.amount);
+      if (amount.gt(netPaid)) {
+        throw new BadRequestError(`Refund of ${amount} exceeds amount actually paid of ${netPaid}`);
+      }
+
+      const refund = await tx.payment.create({
+        data: {
+          invoiceId,
+          type: "REFUND",
+          paymentMethod: input.paymentMethod as PaymentMethod,
+          amount,
+          reason,
+          referenceNumber: input.referenceNumber,
+          notes: input.notes,
+          createdBy: actor.sub,
+        },
+      });
+      const newPaidAmount = roundMoney(netPaid.minus(amount));
+      const newBalance = roundMoney(invoice.grandTotal.minus(newPaidAmount));
+      const newStatus: InvoiceStatus = newPaidAmount.isZero()
+        ? "REFUNDED"
+        : "PARTIALLY_REFUNDED";
+      const updated = await tx.invoice.update({
+        where: { id: invoiceId },
+        data: {
+          paidAmount: newPaidAmount,
+          balanceAmount: newBalance.gt(0) ? newBalance : roundMoney(0),
+          status: newStatus,
+        },
+      });
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "UPDATE",
+        reason,
+        module: "billing",
+        entityType: "Payment",
+        entityId: refund.id,
+        oldValues: { paidAmount: invoice.paidAmount, status: invoice.status },
+        newValues: { refund, paidAmount: newPaidAmount, status: newStatus, reason },
+        req,
+      }, tx);
+      return updated;
+    });
+  },
+
   /** Void reverses all payments logically (invoice + payments marked, balance not owed). No hard delete. */
   async voidInvoice(actor: AccessTokenPayload, id: string, reason: string, req?: Request) {
     if (actor.role !== "ADMIN" && actor.role !== "BILLING_MANAGER") {
       throw new ForbiddenError("Only Admin or Billing Manager may void an invoice.");
     }
+    if (!reason.trim()) throw new BadRequestError("A reason is required to void an invoice.");
     const invoice = await prisma.invoice.findUnique({
       where: { id },
       include: {
@@ -414,7 +593,7 @@ export const billingService = {
           createdBy: actor.sub,
         });
       }
-      await writeAuditLog({ userId: actor.sub, action: "VOID", module: "billing", entityType: "Invoice", entityId: id, oldValues: { status: invoice.status }, newValues: { status: "VOID", reason }, req }, tx);
+      await writeAuditLog({ userId: actor.sub, action: "VOID", module: "billing", entityType: "Invoice", entityId: id, oldValues: { status: invoice.status }, newValues: { status: "VOID", reason: reason.trim() }, reason: reason.trim(), req }, tx);
       return inv;
     });
 
@@ -423,5 +602,78 @@ export const billingService = {
 
   async listPatientInvoices(patientId: string) {
     return prisma.invoice.findMany({ where: { patientId }, include: { items: true, payments: { where: { deletedAt: null } } }, orderBy: { createdAt: "desc" } });
+  },
+
+  async summary(actor: AccessTokenPayload, params: { dateFrom?: string; dateTo?: string }) {
+    if (actor.role !== "ADMIN" && actor.role !== "BILLING_MANAGER") {
+      throw new ForbiddenError("Only Admin or Billing Manager may view the all-department billing summary.");
+    }
+    const invoiceDates = dateRange(params.dateFrom, params.dateTo);
+    const paymentDates = params.dateFrom || params.dateTo
+      ? {
+          ...(params.dateFrom ? { gte: new Date(`${params.dateFrom}T00:00:00.000+05:00`) } : {}),
+          ...(params.dateTo ? { lt: new Date(new Date(`${params.dateTo}T00:00:00.000+05:00`).getTime() + 86400000) } : {}),
+        }
+      : undefined;
+    const departments: InvoiceDepartment[] = ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND", "IPD"];
+    const [invoices, payments, ipdItems] = await Promise.all([
+      prisma.invoice.findMany({
+        where: { ...(invoiceDates ? { createdAt: invoiceDates } : {}), status: { not: "VOID" } },
+        select: { department: true, grandTotal: true, balanceAmount: true },
+      }),
+      prisma.payment.findMany({
+        where: {
+          ...(paymentDates ? { paymentDate: paymentDates } : {}),
+          deletedAt: null,
+          invoice: { status: { not: "VOID" } },
+        },
+        select: { type: true, amount: true, invoice: { select: { department: true } } },
+      }),
+      prisma.invoiceItem.groupBy({
+        by: ["sourceDepartment"],
+        where: {
+          invoice: { department: "IPD", ...(invoiceDates ? { createdAt: invoiceDates } : {}) },
+          sourceDepartment: { not: null },
+        },
+        _sum: { subtotal: true },
+      }),
+    ]);
+    const result = departments.map((department) => {
+      const departmentInvoices = invoices.filter((invoice) => (invoice.department ?? "RECEPTION") === department);
+      const departmentPayments = payments.filter((payment) => (payment.invoice.department ?? "RECEPTION") === department);
+      return {
+        department,
+        invoiced: departmentInvoices.reduce((sum, invoice) => sum.plus(invoice.grandTotal), new Prisma.Decimal(0)),
+        collected: departmentPayments.filter((payment) => payment.type === "PAYMENT")
+          .reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0)),
+        refunded: departmentPayments.filter((payment) => payment.type === "REFUND")
+          .reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0)),
+        outstanding: departmentInvoices.reduce((sum, invoice) => sum.plus(invoice.balanceAmount), new Prisma.Decimal(0)),
+      };
+    });
+    return {
+      departments: result,
+      billedViaIpd: ipdItems.map((item) => ({ sourceDepartment: item.sourceDepartment, amount: item._sum.subtotal ?? new Prisma.Decimal(0) })),
+    };
+  },
+
+  async history(actor: AccessTokenPayload, params: PageParams) {
+    if (actor.role !== "ADMIN" && actor.role !== "BILLING_MANAGER") {
+      throw new ForbiddenError("Only Admin or Billing Manager may view billing history.");
+    }
+    const [items, total] = await Promise.all([
+      prisma.invoice.findMany({
+        skip: params.skip,
+        take: params.limit,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: {
+          patient: { select: { id: true, mrNumber: true, firstName: true, lastName: true } },
+          items: true,
+          payments: { orderBy: { paymentDate: "desc" } },
+        },
+      }),
+      prisma.invoice.count(),
+    ]);
+    return { items, total };
   },
 };

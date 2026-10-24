@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { InvoiceItemType, InvoiceStatus, PaymentMethod, Prisma } from "@prisma/client";
+import { InvoiceDepartment, InvoiceItemType, InvoiceStatus, PaymentMethod, Prisma } from "@prisma/client";
 import { roundMoney } from "@common/utils/money";
 
 const invoiceItemSchema = z.object({
@@ -27,6 +27,9 @@ const invoiceItemSchema = z.object({
 
 export const createInvoiceSchema = z.object({
   patientId: z.string().uuid(),
+  department: z.nativeEnum(InvoiceDepartment),
+  appointmentId: z.string().uuid().optional(),
+  admissionId: z.string().uuid().optional(),
   items: z.array(invoiceItemSchema).min(1),
   discountAmount: z.number().nonnegative().optional(),
   discountType: z.enum(["FLAT", "PERCENTAGE"]).optional(),
@@ -65,13 +68,39 @@ export const voidInvoiceSchema = z.object({
   reason: z.string().trim().min(1).max(500),
 });
 
+export const refundInvoiceSchema = z.object({
+  paymentMethod: z.nativeEnum(PaymentMethod),
+  amount: z.number().positive(),
+  reason: z.string().trim().min(1).max(500),
+  referenceNumber: z.string().optional(),
+  notes: z.string().optional(),
+});
+
 export const idParamSchema = z.object({ id: z.string().uuid() });
+
+const dateKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, "Use a valid calendar date");
 
 export const listInvoicesQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   patientId: z.string().uuid().optional(),
+  department: z.nativeEnum(InvoiceDepartment).optional(),
+  dateFrom: dateKeySchema.optional(),
+  dateTo: dateKeySchema.optional(),
+  createdBy: z.string().uuid().optional(),
   status: z.nativeEnum(InvoiceStatus).optional(),
   search: z.string().trim().max(120).optional(),
   itemType: z.nativeEnum(InvoiceItemType).optional(),
+}).refine((range) => !range.dateFrom || !range.dateTo || range.dateFrom <= range.dateTo, {
+  message: "dateFrom must be on or before dateTo",
+});
+
+export const billingDateRangeSchema = z.object({
+  dateFrom: dateKeySchema.optional(),
+  dateTo: dateKeySchema.optional(),
+}).refine((range) => !range.dateFrom || !range.dateTo || range.dateFrom <= range.dateTo, {
+  message: "dateFrom must be on or before dateTo",
 });

@@ -12,6 +12,14 @@ interface ApiEnvelope<T> {
   pagination?: { page: number; limit: number; pageSize?: number; total: number }
 }
 
+export interface ApiRefundInput {
+  paymentMethod: ApiPayment["paymentMethod"]
+  amount: number
+  reason: string
+  referenceNumber?: string
+  notes?: string
+}
+
 export interface ApiPaginatedResult<T> {
   data: T
   pagination: { page: number; limit: number; pageSize?: number; total: number }
@@ -476,23 +484,54 @@ export const api = {
   uploadLabReport: (id: string, file: File) => { const body = new FormData(); body.append("file", file); return apiRequest<ApiLabAttachment>(`/lab/orders/${encodeURIComponent(id)}/attachments`, { method: "POST", body }) },
   listConsultations: (appointmentId?: string, patientId?: string) => apiRequest<ApiConsultation[]>(`/consultations?limit=100${appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ""}${patientId ? `&patientId=${encodeURIComponent(patientId)}` : ""}`),
   startPatientConsultation: (patientId: string) => apiRequest<ApiConsultation>("/consultations/start", { method: "POST", body: JSON.stringify({ patientId }) }),
-  listInvoices: (filters: { search?: string; status?: string; itemType?: ApiInvoiceItem["itemType"] } = {}) => {
+  listInvoices: (filters: {
+    search?: string;
+    status?: string;
+    itemType?: ApiInvoiceItem["itemType"];
+    department?: ApiInvoiceDepartment;
+    dateFrom?: string;
+    dateTo?: string;
+    patientId?: string;
+    createdBy?: string;
+  } = {}) => {
     const params = new URLSearchParams({ limit: "100" })
     if (filters.search) params.set("search", filters.search)
     if (filters.status) params.set("status", filters.status)
     if (filters.itemType) params.set("itemType", filters.itemType)
+    if (filters.department) params.set("department", filters.department)
+    if (filters.dateFrom) params.set("dateFrom", filters.dateFrom)
+    if (filters.dateTo) params.set("dateTo", filters.dateTo)
+    if (filters.patientId) params.set("patientId", filters.patientId)
+    if (filters.createdBy) params.set("createdBy", filters.createdBy)
     return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`)
   },
-  listInvoicesPage: (filters: { search?: string; status?: string; itemType?: ApiInvoiceItem["itemType"]; page: number; pageSize: number }) => {
+  listInvoicesPage: (filters: {
+    search?: string;
+    status?: string;
+    itemType?: ApiInvoiceItem["itemType"];
+    department?: ApiInvoiceDepartment;
+    dateFrom?: string;
+    dateTo?: string;
+    patientId?: string;
+    createdBy?: string;
+    page: number;
+    pageSize: number;
+  }) => {
     const params = new URLSearchParams({ page: String(filters.page), limit: String(filters.pageSize) })
     if (filters.search) params.set("search", filters.search)
     if (filters.status) params.set("status", filters.status)
     if (filters.itemType) params.set("itemType", filters.itemType)
+    if (filters.department) params.set("department", filters.department)
+    if (filters.dateFrom) params.set("dateFrom", filters.dateFrom)
+    if (filters.dateTo) params.set("dateTo", filters.dateTo)
+    if (filters.patientId) params.set("patientId", filters.patientId)
+    if (filters.createdBy) params.set("createdBy", filters.createdBy)
     return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`, undefined, true, 0, true)
   },
   getInvoice: (id: string) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),
   createInvoice: (payload: ApiCreateInvoiceInput) => apiRequest<ApiInvoice>("/billing/invoices", { method: "POST", body: JSON.stringify(payload) }),
   recordPayment: (id: string, payload: ApiRecordPaymentInput) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}/payments`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload) }),
+  refundInvoice: (id: string, payload: ApiRefundInput) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}/refunds`, { method: "POST", body: JSON.stringify(payload) }),
   voidInvoice: (id: string, reason: string) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
   listMedicines: (search = "", categoryId = "") => apiRequest<ApiMedicine[]>(`/pharmacy/medicines?limit=100${search ? `&search=${encodeURIComponent(search)}` : ""}${categoryId ? `&categoryId=${encodeURIComponent(categoryId)}` : ""}`),
   listPharmacyCategories: () => apiRequest<ApiMedicineCategory[]>('/pharmacy/categories'),
@@ -1490,13 +1529,19 @@ export interface ApiInvoiceItem {
   unitPrice: number | string
   discount: number | string
   subtotal?: number | string
+  sourceType?: string | null
+  sourceId?: string | null
+  sourceDepartment?: ApiInvoiceDepartment | null
 }
 
 export interface ApiPayment {
   id: string
+  type?: "PAYMENT" | "REFUND"
   paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET" | "ONLINE"
   amount: number | string
   notes?: string | null
+  reason?: string | null
+  paymentDate?: string
   createdAt: string
   receivedBy?: string
   reversed?: boolean
@@ -1505,9 +1550,12 @@ export interface ApiPayment {
 export interface ApiInvoice {
   id: string
   invoiceNumber: string
+  department?: ApiInvoiceDepartment | null
+  appointmentId?: string | null
+  admissionId?: string | null
   patientId: string
   patient?: { id: string; mrNumber: string; firstName: string; lastName: string } | null
-  status: "DRAFT" | "FINALIZED" | "PAID" | "PARTIAL" | "UNPAID" | "VOID"
+  status: "DRAFT" | "FINALIZED" | "PAID" | "PARTIAL" | "REFUNDED" | "PARTIALLY_REFUNDED" | "UNPAID" | "VOID"
   grandTotal: number | string
   subtotal?: number | string
   discountAmount?: number | string
@@ -1527,8 +1575,13 @@ export interface ApiInvoice {
 
 export interface ApiCreateInvoiceInput {
   patientId: string
+  department: ApiInvoiceDepartment
+  appointmentId?: string
+  admissionId?: string
   items: Array<{ itemType: ApiInvoiceItem["itemType"]; description: string; quantity: number; unitPrice: number; discount: number; discountType?: "FLAT" | "PERCENTAGE" }>
 }
+
+export type ApiInvoiceDepartment = "RECEPTION" | "LAB" | "PHARMACY" | "ULTRASOUND" | "IPD"
 
 export interface ApiRecordPaymentInput {
   paymentMethod: ApiPayment["paymentMethod"]
@@ -2421,6 +2474,7 @@ export function toInvoice(invoice: ApiInvoice, patient?: Patient): Invoice {
   return {
     id: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
+    department: invoice.department ?? "RECEPTION",
     grandTotal: Number(invoice.grandTotal),
     paidAmount: Number(invoice.paidAmount),
     balanceAmount: Number(invoice.balanceAmount),
@@ -2428,8 +2482,12 @@ export function toInvoice(invoice: ApiInvoice, patient?: Patient): Invoice {
     patientName: joinedPatient?.name ?? (invoice.patientId ? "Deleted patient" : "Walk-in customer"),
     date: invoice.createdAt,
     lineItems: invoice.items.map((item) => ({ id: item.id, category: invoiceCategoryMap[item.itemType], description: item.description, qty: item.quantity, unitPrice: Number(item.unitPrice), discount: Number(item.discount) })),
-    payments: invoice.payments.map((payment) => ({ id: payment.id, amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.createdAt, receivedBy: payment.receivedBy, notes: payment.notes ?? undefined, reversed: payment.reversed })),
-    status: invoice.status === "PAID" ? "Paid" : invoice.status === "PARTIAL" ? "Partial" : invoice.status === "VOID" ? "Void" : "Unpaid",
+    payments: invoice.payments.map((payment) => ({ id: payment.id, type: payment.type ?? "PAYMENT", amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.paymentDate ?? payment.createdAt, receivedBy: payment.receivedBy, notes: payment.notes ?? undefined, reason: payment.reason ?? undefined, reversed: payment.reversed })),
+    status: invoice.status === "PAID" ? "Paid"
+      : invoice.status === "PARTIAL" ? "Partial"
+        : invoice.status === "REFUNDED" ? "Refunded"
+          : invoice.status === "PARTIALLY_REFUNDED" ? "Partially Refunded"
+            : invoice.status === "VOID" ? "Void" : "Unpaid",
     voidReason: invoice.voidReason ?? undefined,
     voidedAt: invoice.voidedAt ?? undefined,
     voidedBy: invoice.voidedByName ?? invoice.voidedBy ?? undefined,

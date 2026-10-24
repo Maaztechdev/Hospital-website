@@ -25,11 +25,16 @@ describe("Integration: Part 1A billing evidence", () => {
   const actor = (role: Role) => ({ sub: adminId, role, email: adminEmail });
 
   async function createInvoice(itemType: InvoiceItemType, label: string, createdAt?: Date) {
+    const department = itemType === "LAB" ? "LAB"
+      : itemType === "MEDICINE" ? "PHARMACY"
+        : itemType === "ULTRASOUND" ? "ULTRASOUND"
+          : itemType === "WARD" ? "IPD" : "RECEPTION";
     const invoice = await prisma.invoice.create({
       data: {
         invoiceNumber: `PART1A-${suffix}-${label}`,
         patientId,
         createdBy: adminId,
+        department,
         status: "UNPAID",
         subtotal: 100,
         grandTotal: 100,
@@ -95,6 +100,7 @@ describe("Integration: Part 1A billing evidence", () => {
   it("billingService.create allows discounts equal to subtotal and rejects one paisa over, including line discounts", async () => {
     const created = await billingService.create(actor("ADMIN" as Role), {
       patientId,
+      department: "RECEPTION",
       items: [{
         itemType: "CONSULTATION",
         description: `Discount boundary ${suffix}`,
@@ -110,6 +116,7 @@ describe("Integration: Part 1A billing evidence", () => {
 
     await expect(billingService.create(actor("ADMIN" as Role), {
       patientId,
+      department: "RECEPTION",
       items: [{
         itemType: "CONSULTATION",
         description: `Discount over boundary ${suffix}`,

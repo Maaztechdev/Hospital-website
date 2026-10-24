@@ -12,7 +12,7 @@ import { writeAuditLog } from "@common/utils/auditLog";
 import { notifyRoles } from "@common/utils/notify";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
-import { generateInvoiceNumber } from "@common/utils/sequenceGenerators";
+import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { isAccessTokenBlacklisted } from "@modules/auth/token.utils";
 
 const NEAR_EXPIRY_DAYS = 60;
@@ -972,12 +972,13 @@ export const pharmacyService = {
         }
 
         const subtotal = roundPkr(allocated.reduce((sum, item) => sum + item.subtotal, 0));
-        const invoiceNumber = await generateInvoiceNumber(tx);
+        const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "PHARMACY");
         const invoice = await tx.invoice.create({
           data: {
             invoiceNumber,
             patientId: prescription.patientId,
             createdBy: actor.sub,
+            department: "PHARMACY",
             status: "PAID",
             subtotal,
             grandTotal: subtotal,
@@ -991,6 +992,9 @@ export const pharmacyService = {
                 unitPrice: item.unitPrice,
                 discount: 0,
                 subtotal: item.subtotal,
+                sourceType: "MEDICINE_BATCH",
+                sourceId: item.batchId,
+                sourceDepartment: "PHARMACY",
               })),
             },
           },
@@ -1144,13 +1148,24 @@ export const pharmacyService = {
         throw new BadRequestError("A credit sale must leave a positive balance; choose a regular payment method if paid in full.");
       }
       const balanceAmount = roundPkr(totalAmount - paidNow);
-      const invoiceNumber = await generateInvoiceNumber(tx);
+      const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "PHARMACY");
       const invoice = await tx.invoice.create({
         data: {
           invoiceNumber, patientId: patient?.id ?? null, createdBy: actor.sub,
+          department: "PHARMACY",
           status: balanceAmount === 0 ? "PAID" : paidNow === 0 ? "UNPAID" : "PARTIAL",
           subtotal, discountAmount, taxAmount: input.tax, grandTotal: totalAmount, paidAmount: paidNow, balanceAmount,
-          items: { create: allocated.map((item) => ({ itemType: "MEDICINE", description: `${item.medicineId} / batch ${item.batchId}`, quantity: item.quantity, unitPrice: item.unitPrice, discount: item.discount, subtotal: item.subtotal })) },
+          items: { create: allocated.map((item) => ({
+            itemType: "MEDICINE",
+            description: `${item.medicineId} / batch ${item.batchId}`,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discount: item.discount,
+            subtotal: item.subtotal,
+            sourceType: "MEDICINE_BATCH",
+            sourceId: item.batchId,
+            sourceDepartment: "PHARMACY",
+          })) },
         }, include: { items: true },
       });
       if (isCreditSale) {
@@ -1712,9 +1727,17 @@ export const pharmacyService = {
         where: { invoiceId, type: "SALE_ON_CREDIT" },
         select: { accountId: true },
       });
-      if (creditEntry) {
-        const creditReduction = Math.min(refundAmount, Number(invoice.balanceAmount));
-        if (creditReduction > 0) {
+      const creditReduction = creditEntry ? Math.min(refundAmount, Number(invoice.balanceAmount)) : 0;
+      const cashRefund = roundPkr(refundAmount - creditReduction);
+      const [payments, refunds] = await Promise.all([
+        tx.payment.aggregate({ where: { invoiceId, type: "PAYMENT", deletedAt: null }, _sum: { amount: true } }),
+        tx.payment.aggregate({ where: { invoiceId, type: "REFUND", deletedAt: null }, _sum: { amount: true } }),
+      ]);
+      const availablePaid = roundPkr(Number(payments._sum.amount ?? 0) - Number(refunds._sum.amount ?? 0));
+      if (cashRefund > availablePaid) {
+        throw new BadRequestError("The return exceeds the amount actually paid on this pharmacy invoice.");
+      }
+      if (creditEntry && creditReduction > 0) {
           await appendPharmacyLedgerEntry(tx, {
             accountId: creditEntry.accountId,
             type: "ADJUSTMENT",
@@ -1723,12 +1746,45 @@ export const pharmacyService = {
             notes: `Credit reduced for return: ${input.reason}`,
             createdBy: actor.sub,
           });
-          await tx.invoice.update({
-            where: { id: invoiceId },
-            data: { balanceAmount: { decrement: roundPkr(creditReduction) } },
-          });
-        }
       }
+      if (cashRefund > 0) {
+        const refund = await tx.payment.create({
+          data: {
+            invoiceId,
+            type: "REFUND",
+            paymentMethod: invoice.pharmacySale.paymentMethod === "CREDIT" ? "CASH" : invoice.pharmacySale.paymentMethod,
+            amount: cashRefund,
+            reason: input.reason,
+            notes: "Refund issued for pharmacy sale return",
+            createdBy: actor.sub,
+          },
+        });
+        await writeAuditLog({
+          userId: actor.sub,
+          action: "UPDATE",
+          module: "billing",
+          entityType: "Payment",
+          entityId: refund.id,
+          newValues: refund,
+          req,
+        }, tx);
+      }
+      const updatedGrandTotal = roundPkr(Number(invoice.grandTotal) - refundAmount);
+      const updatedPaidAmount = roundPkr(Number(invoice.paidAmount) - cashRefund);
+      const updatedBalance = roundPkr(Number(invoice.balanceAmount) - creditReduction);
+      await tx.invoice.update({
+        where: { id: invoiceId },
+        data: {
+          grandTotal: updatedGrandTotal,
+          paidAmount: updatedPaidAmount,
+          balanceAmount: updatedBalance,
+          ...(cashRefund > 0 ? {
+            status: updatedGrandTotal === 0 && updatedPaidAmount === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+          } : {
+            status: updatedBalance === 0 ? "PAID" : updatedPaidAmount === 0 ? "UNPAID" : "PARTIAL",
+          }),
+        },
+      });
       for (const line of returnLines) {
         if (line.returnedToStock) {
           await tx.medicineBatch.update({ where: { id: line.batchId }, data: { stockQuantity: { increment: line.quantity } } });
