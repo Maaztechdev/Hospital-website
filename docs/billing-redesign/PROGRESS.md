@@ -20,7 +20,7 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 
 - Status: DONE
 - Date: 2026-10-24
-- Commit hash: pending initial documentation commit
+- Commit hash: `09d4c5e` (rules and verification record; this commit)
 - Baseline test counts: 58/58 Jest suites passed; 396/396 tests passed. Backend build, frontend build, and frontend lint passed.
 - Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 warnings); full backend Jest PASS (58/58 suites, 396/396 tests, 0 snapshots).
 - Negative control: with the invoice `FOR UPDATE` row lock temporarily removed, `billing-concurrent-payments.database.test.ts` failed as required: the test accepted $150 against a $100 balance (`Expected: <= 100; Received: 150`). Restored the lock; the test passed three consecutive runs (each 1 suite, 1 test).
