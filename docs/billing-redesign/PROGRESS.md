@@ -43,7 +43,7 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 
 - Status: DONE
 - Date: 2026-10-24
-- Commit hash: pending
+- Commit hash: `f2d5cd01e6bee32aeca01cbcabe38983e6944cb3`
 - Migration: `20261024230000_billing_departments_refunds`
 - Migration validation: `prisma validate` passed; `prisma generate` passed; migration applied with `prisma migrate deploy` to `careplus_test`; final `prisma migrate status` reported `Database schema is up to date!`.
 - Backfill: `scripts/backfill-invoice-departments.ts` is dry-run by default and requires `--apply` to write. Both modes were run against `careplus_test`. Dry-run and apply counts: RECEPTION 3, LAB 5, PHARMACY 4, ULTRASOUND 4, IPD 0, ambiguous 0 (16 existing invoices). Review CSV: `docs/billing-redesign/backfill-review.csv`.
