@@ -8,52 +8,73 @@ import { DashboardPageHeader } from "@/dashboard/components/Layout"
 import { FilterBar, FilterSelect } from "@/dashboard/components/Primitives"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { useDashboard } from "@/dashboard/store/DashboardContext"
-import { formatCurrency, formatDate, getHospitalDateKey, getHospitalDateKeyForTimestamp } from "@/dashboard/lib/format"
+import { formatCurrency, formatDate, getHospitalDateKey } from "@/dashboard/lib/format"
 import { BarChartWidget } from "@/dashboard/components/charts/Charts"
 import { CreateInvoiceModal } from "@/dashboard/pages/billing/CreateInvoiceModal"
+import { api, toInvoice, type ApiError } from "@/lib/api"
+import { useToast } from "@/hooks/use-toast"
 
 function invoiceTotal(items: { qty: number; unitPrice: number; discount: number }[]) {
   return items.reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
 }
 
 export default function BillingDashboard() {
-  const { invoices, dataLoading } = useDashboard()
+  const { toast } = useToast()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [search, setSearch] = React.useState("")
   const [statusFilter, setStatusFilter] = React.useState("all")
   const [createOpen, setCreateOpen] = React.useState(false)
+  const [todayRevenue, setTodayRevenue] = React.useState<Awaited<ReturnType<typeof api.getReportsRevenueSummary>> | null>(null)
+  const [invoicePage, setInvoicePage] = React.useState<Awaited<ReturnType<typeof api.listInvoicesPage>> | null>(null)
+  const [invoiceLoading, setInvoiceLoading] = React.useState(true)
+  const [page, setPage] = React.useState(1)
+  const pageSize = 20
+  const filtered = React.useMemo(() => invoicePage?.data.map((invoice) => toInvoice(invoice)) ?? [], [invoicePage])
+  const totalInvoices = invoicePage?.pagination.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalInvoices / pageSize))
+
+  React.useEffect(() => {
+    let cancelled = false
+    setInvoiceLoading(true)
+    api.listInvoicesPage({
+      search: search.trim() || undefined,
+      status: statusFilter === "all" ? undefined : statusFilter,
+      page,
+      pageSize,
+    })
+      .then((result) => { if (!cancelled) setInvoicePage(result) })
+      .catch((error: ApiError) => {
+        if (!cancelled) toast({ title: "Unable to load invoices", description: error.message, variant: "error" })
+      })
+      .finally(() => { if (!cancelled) setInvoiceLoading(false) })
+    return () => { cancelled = true }
+  }, [page, pageSize, search, statusFilter, toast])
 
   const today = getHospitalDateKey()
-  const todaysInvoices = invoices.filter((i) => getHospitalDateKeyForTimestamp(i.date) === today)
-  const todaysRevenue = todaysInvoices.reduce((s, i) => s + i.payments.reduce((a, p) => a + p.amount, 0), 0)
-  const paidCount = invoices.filter((i) => i.status === "Paid").length
-  const partialCount = invoices.filter((i) => i.status === "Partial").length
-  const unpaidCount = invoices.filter((i) => i.status === "Unpaid").length
-  const wardCharges = invoices.flatMap((i) => i.lineItems).filter((li) => li.category === "Ward").reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
-  const labRevenue = invoices.flatMap((i) => i.lineItems).filter((li) => li.category === "Lab").reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
-  const pharmacyRevenue = invoices.flatMap((i) => i.lineItems).filter((li) => li.category === "Medicine").reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
-
-  const filtered = invoices.filter((i) => {
-    const q = search.trim().toLowerCase()
-    const matchesSearch = !q || i.invoiceNumber?.toLowerCase().includes(q) || i.patientName.toLowerCase().includes(q) || i.mrNumber.toLowerCase().includes(q) || i.id.toLowerCase().includes(q)
-    const matchesStatus = statusFilter === "all" || i.status === statusFilter
-    return matchesSearch && matchesStatus
-  })
+  React.useEffect(() => {
+    let cancelled = false
+    api.getReportsRevenueSummary(today, today)
+      .then((summary) => { if (!cancelled) setTodayRevenue(summary) })
+      .catch((error: ApiError) => {
+        if (!cancelled) toast({ title: "Unable to load today's billing totals", description: error.message, variant: "error" })
+      })
+    return () => { cancelled = true }
+  }, [today, toast])
 
   return (
     <div className="flex flex-col gap-4">
       <DashboardPageHeader title="Billing" action={<Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> New Invoice</Button>} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <StatCard label="Today's Revenue" value={formatCurrency(todaysRevenue)} icon={Wallet} tone="success" />
-        <StatCard label="Paid Invoices (All Time)" value={paidCount.toString()} icon={Receipt} tone="success" />
-        <StatCard label="Partial Invoices (All Time)" value={partialCount.toString()} icon={AlertCircle} tone="warning" />
-        <StatCard label="Unpaid Invoices (All Time)" value={unpaidCount.toString()} icon={AlertCircle} tone="critical" />
-        <StatCard label="Ward Charges" value={formatCurrency(wardCharges)} icon={BedDouble} tone="primary" />
-        <StatCard label="Lab Revenue" value={formatCurrency(labRevenue)} icon={FlaskConical} tone="primary" />
-        <StatCard label="Pharmacy Revenue" value={formatCurrency(pharmacyRevenue)} icon={Pill} tone="primary" />
+        <StatCard label="Today's Collected" value={todayRevenue ? formatCurrency(todayRevenue.totalCollected) : "Loading…"} icon={Wallet} tone="success" />
+        <StatCard label="Today's Invoiced" value={todayRevenue ? formatCurrency(todayRevenue.totalInvoiced) : "Loading…"} icon={Receipt} tone="primary" />
+        <StatCard label="Paid Invoices (All Time)" value={todayRevenue?.allTime.paidInvoices.toString() ?? "Loading…"} icon={Receipt} tone="success" />
+        <StatCard label="Partial Invoices (All Time)" value={todayRevenue?.allTime.partialInvoices.toString() ?? "Loading…"} icon={AlertCircle} tone="warning" />
+        <StatCard label="Unpaid Invoices (All Time)" value={todayRevenue?.allTime.unpaidInvoices.toString() ?? "Loading…"} icon={AlertCircle} tone="critical" />
+        <StatCard label="Ward Charges" value={todayRevenue ? formatCurrency(todayRevenue.allTime.wardCharges) : "Loading…"} icon={BedDouble} tone="primary" />
+        <StatCard label="Lab Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.labRevenue) : "Loading…"} icon={FlaskConical} tone="primary" />
+        <StatCard label="Pharmacy Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.pharmacyRevenue) : "Loading…"} icon={Pill} tone="primary" />
       </div>
 
       <Card>
@@ -66,14 +87,15 @@ export default function BillingDashboard() {
         </CardContent>
       </Card>
 
-      <FilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Search invoice, patient, or MR number…">
-        <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All statuses" }, { value: "Paid", label: "Paid" }, { value: "Partial", label: "Partial" }, { value: "Unpaid", label: "Unpaid" }, { value: "Void", label: "Void" }]} />
+      <FilterBar search={search} onSearchChange={(value) => { setSearch(value); setPage(1) }} searchPlaceholder="Search invoice, patient, or MR number…">
+        <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "VOID", label: "Void" }]} />
       </FilterBar>
 
       <DataTable
         rows={filtered}
+        pageSize={pageSize}
         getRowKey={(i) => i.id}
-        loading={dataLoading}
+        loading={invoiceLoading}
         emptyIcon={Receipt}
         emptyTitle="No invoices found"
         emptyDescription="Invoices will appear here when they are created."
@@ -88,6 +110,15 @@ export default function BillingDashboard() {
           { key: "status", header: "Status", render: (i) => <StatusBadge status={i.status} /> },
         ]}
       />
+      {totalInvoices > 0 && (
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs text-[var(--cp-ink-soft)]">Page {page} of {totalPages} · {totalInvoices} records</span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1 || invoiceLoading} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={page >= totalPages || invoiceLoading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>Next</Button>
+          </div>
+        </div>
+      )}
 
       <CreateInvoiceModal open={createOpen} onClose={() => setCreateOpen(false)} prefillMR={params.get("mr") ?? undefined} />
     </div>

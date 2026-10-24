@@ -47,7 +47,7 @@ export default function UltrasoundOverviewPage() {
     { label: "In Progress", value: stats?.inProgress ?? 0, icon: Activity, tone: "text-[var(--cp-accent)]" },
     { label: "Awaiting verification", value: stats?.awaitingVerification ?? 0, icon: FileCheck2, tone: "text-[var(--cp-info)]" },
     { label: "Urgent", value: stats?.urgent ?? 0, icon: AlertTriangle, tone: "text-[var(--cp-critical)]" },
-    { label: "Today's revenue", value: formatCurrency(stats?.todayRevenue ?? 0), icon: DollarSign, tone: "text-[var(--cp-success)]" },
+    { label: "Today's collected", value: formatCurrency(stats?.todayCollected ?? 0), icon: DollarSign, tone: "text-[var(--cp-success)]" },
   ]
 
   return <div className="flex flex-col gap-5">

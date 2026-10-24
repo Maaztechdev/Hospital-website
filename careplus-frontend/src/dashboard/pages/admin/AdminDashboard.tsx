@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  Users, CalendarCheck, Clock, BedDouble, DollarSign, Wallet, FlaskConical,
+  Users, CalendarCheck, Clock, BedDouble, DollarSign, Wallet, FlaskConical, Receipt,
   Syringe, PackageX, Hourglass,
 } from "lucide-react"
 import { StatCard } from "@/dashboard/components/StatCard"
@@ -21,13 +21,14 @@ export default function AdminDashboard() {
     admitted: 0,
     availableBeds: 0,
     todaysRevenue: 0,
+    todaysInvoiced: 0,
     pendingPayments: 0,
     lowStock: 0,
     pendingLab: 0,
     otSurgeries: 0,
   })
   const [appointmentStats, setAppointmentStats] = React.useState<Array<{ status: string; count: number }>>([])
-  const [revenueTrend, setRevenueTrend] = React.useState<Array<{ label: string; value: number }>>([])
+  const [revenueTrend, setRevenueTrend] = React.useState<Array<{ label: string; collected: number; invoiced: number }>>([])
   const [departmentDistribution, setDepartmentDistribution] = React.useState<Array<{ label: string; value: number }>>([])
   const [surgeries, setSurgeries] = React.useState<Array<{ id: string; patient: string; procedure: string; surgeon: string; time: string }>>([])
   const [summaryError, setSummaryError] = React.useState<string | null>(null)
@@ -63,6 +64,7 @@ export default function AdminDashboard() {
           admitted,
           availableBeds,
           todaysRevenue: revenueSummary.totalCollected,
+          todaysInvoiced: revenueSummary.totalInvoiced,
           pendingPayments: revenueSummary.totalOutstanding,
           lowStock: 0,
           pendingLab: 0,
@@ -82,6 +84,7 @@ export default function AdminDashboard() {
   const admitted = dashboardSummary.admitted || 0
   const availableBeds = dashboardSummary.availableBeds || 0
   const todaysRevenue = dashboardSummary.todaysRevenue || 0
+  const todaysInvoiced = dashboardSummary.todaysInvoiced || 0
   const pendingPayments = dashboardSummary.pendingPayments || 0
   const lowStock = medicines.filter((m) => m.status === "Low Stock" || m.status === "Out of Stock").length
   const pendingLab = labOrders.filter((l) => l.status !== "Verified").length
@@ -101,7 +104,8 @@ export default function AdminDashboard() {
         <StatCard label="Pending Approvals" value={pendingApprovals.length.toString()} icon={Clock} tone="warning" onClick={() => navigate("/dashboard/appointments")} />
         <StatCard label="Admitted Patients" value={admitted.toString()} icon={BedDouble} tone="primary" />
         <StatCard label="Available Beds" value={availableBeds.toString()} icon={BedDouble} tone="success" />
-        <StatCard label="Today's Revenue" value={formatCurrency(todaysRevenue)} icon={DollarSign} tone="success" onClick={() => navigate("/dashboard/billing")} />
+        <StatCard label="Today's Collected" value={formatCurrency(todaysRevenue)} icon={DollarSign} tone="success" onClick={() => navigate("/dashboard/billing")} />
+        <StatCard label="Today's Invoiced" value={formatCurrency(todaysInvoiced)} icon={Receipt} tone="primary" onClick={() => navigate("/dashboard/billing")} />
         <StatCard label="Pending Payments" value={formatCurrency(pendingPayments)} icon={Wallet} tone="warning" onClick={() => navigate("/dashboard/billing")} />
         <StatCard label="Low Stock Medicines" value={lowStock.toString()} icon={PackageX} tone="critical" onClick={() => navigate("/dashboard/pharmacy")} />
         <StatCard label="Pending Lab Tests" value={pendingLab.toString()} icon={FlaskConical} tone="warning" onClick={() => navigate("/dashboard/lab")} />
@@ -112,7 +116,10 @@ export default function AdminDashboard() {
         <Card>
           <CardHeader><CardTitle>Weekly Revenue</CardTitle></CardHeader>
           <CardContent>
-            {revenueTrend.some((point) => point.value > 0) ? <LineChartWidget data={revenueTrend} /> : <p className="flex h-[200px] items-center justify-center text-sm text-[var(--cp-ink-soft)]">No revenue recorded in the last seven days.</p>}
+            {revenueTrend.some((point) => point.collected > 0 || point.invoiced > 0) ? <div className="grid gap-4 md:grid-cols-2">
+              <div><h3 className="mb-2 text-sm font-medium text-[var(--cp-ink-soft)]">Collected · payment date</h3><LineChartWidget data={revenueTrend.map(({ label, collected }) => ({ label, value: collected }))} /></div>
+              <div><h3 className="mb-2 text-sm font-medium text-[var(--cp-ink-soft)]">Invoiced · invoice date</h3><LineChartWidget data={revenueTrend.map(({ label, invoiced }) => ({ label, value: invoiced }))} /></div>
+            </div> : <p className="flex h-[200px] items-center justify-center text-sm text-[var(--cp-ink-soft)]">No revenue recorded in the last seven days.</p>}
           </CardContent>
         </Card>
         <Card>

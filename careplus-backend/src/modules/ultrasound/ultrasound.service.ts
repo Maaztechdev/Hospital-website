@@ -24,6 +24,7 @@ const include = {
   invoice: { select: { id: true, invoiceNumber: true, status: true, grandTotal: true, paidAmount: true, balanceAmount: true } },
 } as const;
 
+const performerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
 const technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
 const reviewerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST"] as const;
 const deliveryRoles = ["ADMIN", "RECEPTIONIST"] as const;
@@ -40,15 +41,18 @@ async function findOrder(id: string) {
 
 async function transition(actor: AccessTokenPayload, id: string, status: UltrasoundOrderStatus, data: Prisma.UltrasoundOrderUncheckedUpdateManyInput = {}, req?: Request) {
   const allowedRoles = status === "SCHEDULED" || status === "IN_PROGRESS" || status === "REPORTED"
-    ? technicianRoles
-    : status === "VERIFIED"
+    ? performerRoles
+    : status === "VERIFIED" || status === "FINALIZED"
       ? reviewerRoles
       : deliveryRoles;
   requireRole(actor, allowedRoles);
   const order = await findOrder(id);
   assertUltrasoundTransitionAllowed(order.status, status);
-  if ((status === "IN_PROGRESS" || status === "REPORTED") && actor.role !== "ADMIN" && order.technicianId !== actor.sub) {
-    throw new ForbiddenError("Only the assigned ultrasound technician can work on this order");
+  if ((status === "IN_PROGRESS" || status === "REPORTED") && actor.role !== "ADMIN" && actor.role !== "DOCTOR" && actor.role !== "RADIOLOGIST" && order.technicianId && order.technicianId !== actor.sub) {
+    throw new ForbiddenError("Only the assigned ultrasound clinician or technician can work on this order");
+  }
+  if (!order.technicianId && !data.technicianId && (status === "IN_PROGRESS" || status === "REPORTED")) {
+    data.technicianId = actor.sub;
   }
   const updated = await prisma.$transaction(async (tx) => {
     const changed = await tx.ultrasoundOrder.updateMany({ where: { id, status: order.status }, data: { ...data, status } });
@@ -246,7 +250,10 @@ export const ultrasoundService = {
 
   async listQueue(actor: AccessTokenPayload) {
     const queue = await prisma.ultrasoundReport.findMany({
-      where: { status: "PENDING" },
+      where: {
+        status: "PENDING",
+        ...(actor.role === "DOCTOR" ? { orderedByDoctor: { userId: actor.sub } } : {}),
+      },
       orderBy: { createdAt: "desc" },
       include: {
         patient: { select: { id: true, mrNumber: true, firstName: true, lastName: true } },
@@ -256,9 +263,6 @@ export const ultrasoundService = {
       },
     });
 
-    if (actor.role === "DOCTOR") {
-      return queue.filter((item) => item.orderedByDoctor.userId === actor.sub || item.status === "PENDING");
-    }
     return queue;
   },
 
@@ -341,9 +345,13 @@ export const ultrasoundService = {
       prisma.ultrasoundOrder.count({ where: { status: "IN_PROGRESS" } }),
       prisma.ultrasoundOrder.count({ where: { status: "REPORTED" } }),
       prisma.ultrasoundOrder.count({ where: activeUrgentWhere }),
-      prisma.ultrasoundOrder.aggregate({
-        where: { createdAt: todayRange, status: { not: "CANCELLED" } },
-        _sum: { feeAmount: true, discountAmount: true },
+      prisma.payment.aggregate({
+        where: {
+          paymentDate: todayRange,
+          deletedAt: null,
+          invoice: { ultrasoundOrder: { is: { status: { not: "CANCELLED" } } } },
+        },
+        _sum: { amount: true },
       }),
       prisma.ultrasoundOrder.findMany({
         orderBy: { updatedAt: "desc" },
@@ -372,9 +380,6 @@ export const ultrasoundService = {
       const day = addCalendarDays(lastWeekStart, index);
       return { day, count: dailyCounts.get(day) ?? 0 };
     });
-    const grossRevenue = numeric(revenue._sum.feeAmount);
-    const discounts = numeric(revenue._sum.discountAmount);
-
     return {
       stats: {
         todayScans: todayCount,
@@ -382,7 +387,7 @@ export const ultrasoundService = {
         inProgress: inProgressCount,
         awaitingVerification: awaitingVerificationCount,
         urgent: urgentCount,
-        todayRevenue: Math.max(0, grossRevenue - discounts),
+        todayCollected: numeric(revenue._sum.amount),
       },
       recentActivity,
       scansPerDay,
@@ -546,13 +551,18 @@ export const ultrasoundService = {
   },
 
   async schedule(actor: AccessTokenPayload, id: string, input: { scheduledAt: Date; technicianId: string }, req?: Request) {
-    requireRole(actor, technicianRoles);
-    const technician = await prisma.user.findFirst({ where: { id: input.technicianId, role: { in: [...technicianRoles] }, isActive: true, deletedAt: null }, select: { id: true } });
-    if (!technician) throw new ConflictError("Select an active ultrasound technician");
+    requireRole(actor, performerRoles);
+    const technician = await prisma.user.findFirst({ where: { id: input.technicianId, role: { in: [...performerRoles] }, isActive: true, deletedAt: null }, select: { id: true } });
+    if (!technician) throw new ConflictError("Select an active ultrasound technician or performer");
     return transition(actor, id, "SCHEDULED", { scheduledAt: input.scheduledAt, technicianId: input.technicianId }, req);
   },
   async start(actor: AccessTokenPayload, id: string, req?: Request) {
-    return transition(actor, id, "IN_PROGRESS", { performedAt: new Date() }, req);
+    const order = await findOrder(id);
+    const data: Prisma.UltrasoundOrderUncheckedUpdateManyInput = { performedAt: new Date() };
+    if (!order.technicianId) {
+      data.technicianId = actor.sub;
+    }
+    return transition(actor, id, "IN_PROGRESS", data, req);
   },
   async complete(actor: AccessTokenPayload, id: string, input: { findings: string; impression?: string; structuredData?: Record<string, unknown>; imageUrls?: string[]; imageCaptions?: string[] }, req?: Request) {
     return transition(actor, id, "REPORTED", {
@@ -567,8 +577,8 @@ export const ultrasoundService = {
   async review(actor: AccessTokenPayload, id: string, input: { findings?: string; impression?: string; structuredData?: Record<string, unknown>; amendmentReason?: string }, req?: Request) {
     requireRole(actor, reviewerRoles);
     const order = await findOrder(id);
-    if (order.status !== "REPORTED" && order.status !== "VERIFIED") {
-      throw new ConflictError("Only reported or verified ultrasound reports can be reviewed");
+    if (order.status !== "IN_PROGRESS" && order.status !== "REPORTED" && order.status !== "VERIFIED") {
+      throw new ConflictError("Only in-progress, reported, or verified ultrasound reports can be reviewed");
     }
     assertAmendmentReason(order.status, input.amendmentReason);
 
@@ -590,8 +600,6 @@ export const ultrasoundService = {
     const updated = await prisma.$transaction(async (tx) => {
       const changed = await tx.ultrasoundOrder.updateMany({ where: { id, status: order.status, updatedAt: order.updatedAt }, data });
       if (changed.count !== 1) throw new ConflictError("Ultrasound report status changed; refresh and try again");
-      const saved = await tx.ultrasoundOrder.findUnique({ where: { id }, include });
-      if (!saved) throw new NotFoundError("Ultrasound order not found");
       if (order.status === "VERIFIED") {
         await tx.ultrasoundReportAmendment.create({
           data: {
@@ -603,6 +611,8 @@ export const ultrasoundService = {
           },
         });
       }
+      const saved = await tx.ultrasoundOrder.findUnique({ where: { id }, include });
+      if (!saved) throw new NotFoundError("Ultrasound order not found");
       await writeAuditLog({
         userId: actor.sub,
         action: order.status === "VERIFIED" ? "ULTRASOUND_REPORT_AMENDED" : "ULTRASOUND_FINDINGS_EDITED",
@@ -633,16 +643,20 @@ export const ultrasoundService = {
   async deliver(actor: AccessTokenPayload, id: string, req?: Request) {
     return transition(actor, id, "DELIVERED", {}, req);
   },
+  async finalize(actor: AccessTokenPayload, id: string, req?: Request) {
+    requireRole(actor, reviewerRoles);
+    return transition(actor, id, "FINALIZED", {}, req);
+  },
   async addImages(actor: AccessTokenPayload, id: string, imageUrls: string[], req?: Request) {
     const order = await findOrder(id);
-    requireRole(actor, technicianRoles);
-    if (order.status !== "IN_PROGRESS" || (actor.role !== "ADMIN" && order.technicianId !== actor.sub)) {
-      throw new ConflictError("Images can only be added by the assigned technician while the scan is in progress");
+    requireRole(actor, performerRoles);
+    if (order.status !== "IN_PROGRESS" || (actor.role !== "ADMIN" && actor.role !== "DOCTOR" && actor.role !== "RADIOLOGIST" && order.technicianId && order.technicianId !== actor.sub)) {
+      throw new ConflictError("Images can only be added while the scan is in progress");
     }
     return prisma.$transaction(async (tx) => {
       const changed = await tx.ultrasoundOrder.updateMany({
-        where: { id, status: "IN_PROGRESS", ...(actor.role === "ADMIN" ? {} : { technicianId: actor.sub }), updatedAt: order.updatedAt },
-        data: { imageUrls: { push: imageUrls } },
+        where: { id, status: "IN_PROGRESS", updatedAt: order.updatedAt },
+        data: { imageUrls: { push: imageUrls }, ...(order.technicianId ? {} : { technicianId: actor.sub }) },
       });
       if (changed.count !== 1) throw new ConflictError("Ultrasound order changed; refresh before adding images");
       const updated = await tx.ultrasoundOrder.findUnique({ where: { id }, include });

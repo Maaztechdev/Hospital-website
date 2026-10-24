@@ -95,6 +95,8 @@ export interface Doctor {
   department: string
   designation: string
   slotsPerDay: string[] // e.g. ["09:00","09:20",...]
+  specialization?: string
+  specialty?: string
 }
 
 export type VisitStage =
@@ -171,6 +173,7 @@ export interface Consultation {
   prescriptions: PrescriptionItem[]
   labRecommendations: string[]
   followUpDate?: string
+  followUpInstructions?: string | null
   referral?: string
   status: "Draft" | "Signed"
   signedAt?: string
@@ -244,6 +247,7 @@ export interface Payment {
   date: string
   receivedBy?: string
   notes?: string
+  reversed?: boolean
 }
 
 export interface Invoice {

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { InvoiceItemType, InvoiceStatus, PaymentMethod } from "@prisma/client";
+import { InvoiceItemType, InvoiceStatus, PaymentMethod, Prisma } from "@prisma/client";
+import { roundMoney } from "@common/utils/money";
 
 const invoiceItemSchema = z.object({
   itemType: z.nativeEnum(InvoiceItemType),
@@ -9,14 +10,17 @@ const invoiceItemSchema = z.object({
   discount: z.number().nonnegative().default(0),
   discountType: z.enum(["FLAT", "PERCENTAGE"]).default("FLAT"),
 }).superRefine((item, context) => {
-  const lineAmount = Math.round(item.quantity * item.unitPrice);
+  const lineAmount = roundMoney(new Prisma.Decimal(item.quantity).mul(roundMoney(item.unitPrice)));
+  const discount = item.discountType === "PERCENTAGE"
+    ? new Prisma.Decimal(item.discount)
+    : roundMoney(item.discount);
   const discountAmount = item.discountType === "PERCENTAGE"
-    ? Math.round(lineAmount * item.discount / 100)
-    : Math.round(item.discount);
+    ? roundMoney(lineAmount.mul(discount).div(100))
+    : discount;
 
-  if (item.discountType === "PERCENTAGE" && item.discount > 100) {
+  if (item.discountType === "PERCENTAGE" && discount.gt(100)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["discount"], message: "Percentage discount cannot exceed 100%" });
-  } else if (discountAmount > lineAmount) {
+  } else if (discountAmount.gt(lineAmount)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["discount"], message: "Discount cannot exceed the line amount" });
   }
 });
@@ -28,6 +32,26 @@ export const createInvoiceSchema = z.object({
   discountType: z.enum(["FLAT", "PERCENTAGE"]).optional(),
   discountReason: z.string().optional(),
   taxAmount: z.number().nonnegative().optional(),
+}).superRefine((invoice, context) => {
+  const subtotal = invoice.items.reduce((total, item) => {
+    const lineAmount = roundMoney(new Prisma.Decimal(item.quantity).mul(roundMoney(item.unitPrice)));
+    return total.plus(lineAmount);
+  }, new Prisma.Decimal(0));
+  const lineDiscountAmount = invoice.items.reduce((total, item) => {
+    const lineAmount = roundMoney(new Prisma.Decimal(item.quantity).mul(roundMoney(item.unitPrice)));
+    const discountAmount = item.discountType === "PERCENTAGE"
+      ? roundMoney(lineAmount.mul(item.discount).div(100))
+      : roundMoney(item.discount);
+    return total.plus(discountAmount);
+  }, new Prisma.Decimal(0));
+
+  if (lineDiscountAmount.plus(invoice.discountAmount ?? 0).gt(subtotal)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["discountAmount"],
+      message: "Total discounts cannot exceed invoice subtotal",
+    });
+  }
 });
 
 export const recordPaymentSchema = z.object({

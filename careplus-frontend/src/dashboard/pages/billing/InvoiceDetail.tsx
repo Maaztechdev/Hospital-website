@@ -16,6 +16,7 @@ import { api, toInvoice } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
 import { apiAssetUrl, useHospitalProfile } from "@/lib/hospitalProfile"
 import { displayPakistaniPhone } from "@/dashboard/lib/format"
+import { printElement } from "@/lib/print"
 
 export default function InvoiceDetail() {
   const { invoiceId } = useParams()
@@ -56,7 +57,7 @@ export default function InvoiceDetail() {
         ? `Amount cannot exceed the remaining balance of ${formatCurrency(balance)}.`
         : ""
   const isLabInvoice = invoice.lineItems.some((item) => item.category === "Lab")
-  const canVoidInvoice = currentUser?.role === "admin" || (currentUser?.role === "billing_manager" && !isLabInvoice)
+  const canVoidInvoice = currentUser?.role === "admin" || currentUser?.role === "billing_manager"
   const receiptPayment = invoice.payments.at(-1)
 
   // Patient-wide ledger
@@ -97,12 +98,16 @@ export default function InvoiceDetail() {
     }
   }
 
-  function print(mode: "invoice" | "receipt") {
+  async function print(mode: "invoice" | "receipt") {
     setPrintMode(mode)
-    window.setTimeout(() => {
-      window.print()
+    try {
+      await printElement("invoice-print-root", {
+        title: `${mode === "receipt" ? "Receipt" : "Invoice"}-${invoice?.invoiceNumber ?? ""}`,
+        afterPrint: () => setPrintMode("invoice"),
+      })
+    } catch {
       setPrintMode("invoice")
-    }, 50)
+    }
   }
 
   return (
@@ -257,7 +262,7 @@ export default function InvoiceDetail() {
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--cp-border)] text-left text-xs uppercase text-[var(--cp-ink-faint)]">
-                  <th className="py-2 pr-4">Date</th><th className="pr-4">Amount</th><th className="pr-4">Method</th><th className="pr-4">Received By</th><th>Notes</th>
+                  <th className="py-2 pr-4">Date</th><th className="pr-4">Amount</th><th className="pr-4">Method</th><th className="pr-4">Received By</th><th className="pr-4">Status</th><th>Notes</th>
                 </tr>
               </thead>
               <tbody>
@@ -267,10 +272,11 @@ export default function InvoiceDetail() {
                     <td className="cp-tabular pr-4 font-semibold">{formatCurrency(payment.amount)}</td>
                     <td className="pr-4">{payment.method}</td>
                     <td className="pr-4">{payment.receivedBy ?? "—"}</td>
+                    <td className={`pr-4 font-medium ${payment.reversed ? "text-[var(--cp-critical)]" : "text-[var(--cp-success)]"}`}>{payment.reversed ? "Reversed" : "Collected"}</td>
                     <td>{payment.notes ?? "—"}</td>
                   </tr>
                 ))}
-                {invoice.payments.length === 0 && <tr><td colSpan={5} className="py-3 text-[var(--cp-ink-soft)]">No payments recorded yet.</td></tr>}
+                {invoice.payments.length === 0 && <tr><td colSpan={6} className="py-3 text-[var(--cp-ink-soft)]">No payments recorded yet.</td></tr>}
               </tbody>
             </table>
           </div>

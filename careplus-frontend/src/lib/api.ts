@@ -1,5 +1,5 @@
 import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus, PrescriptionItem, AppointmentStatus } from "@/dashboard/types"
-import { formatBloodGroup, normalizePakistaniPhone } from "@/dashboard/lib/format"
+import { formatBloodGroup, getHospitalDateKeyForTimestamp, normalizePakistaniPhone } from "@/dashboard/lib/format"
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "")
 export const apiAssetUrl = (url?: string | null) => url ? (url.startsWith("http") ? url : `${API_BASE_URL.replace(/\/api\/v1$/, "")}${url}`) : ""
@@ -9,6 +9,12 @@ interface ApiEnvelope<T> {
   data: T | null
   message: string | null
   errors: unknown
+  pagination?: { page: number; limit: number; pageSize?: number; total: number }
+}
+
+export interface ApiPaginatedResult<T> {
+  data: T
+  pagination: { page: number; limit: number; pageSize?: number; total: number }
 }
 
 export interface ApiError extends Error {
@@ -146,7 +152,10 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshRequest
 }
 
-export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1] = {}, retry = true, transientAttempt = 0): Promise<T> {
+export function apiRequest<T>(path: string, init?: Parameters<typeof fetch>[1], retry?: boolean, transientAttempt?: number): Promise<T>
+export function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1], retry: boolean, transientAttempt: number, includeMetadata: true): Promise<ApiPaginatedResult<T>>
+export function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1], retry: boolean, transientAttempt: number, includeMetadata: boolean): Promise<T | ApiPaginatedResult<T>>
+export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1] = {}, retry = true, transientAttempt = 0, includeMetadata = false): Promise<T | ApiPaginatedResult<T>> {
   const headers = new Headers(init.headers)
   if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json")
   let accessToken = getAccessToken()
@@ -162,7 +171,7 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
     const method = (init.method ?? "GET").toUpperCase()
     if (headers.has("Idempotency-Key") && method !== "GET" && transientAttempt < TRANSIENT_RETRY_DELAYS.length) {
       await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_DELAYS[transientAttempt]))
-      return apiRequest<T>(path, init, retry, transientAttempt + 1)
+      return apiRequest<T>(path, init, retry, transientAttempt + 1, includeMetadata)
     }
     const error = new Error("Unable to reach the hospital server. Check that the backend is running.") as ApiError
     error.status = 0
@@ -174,7 +183,7 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
   const body = (await response.json().catch(() => ({}))) as ApiEnvelope<T>
   if (response.status === 401 && retry && path !== "/auth/login" && path !== "/auth/refresh") {
     const token = await refreshAccessToken()
-    if (token) return apiRequest<T>(path, init, false)
+    if (token) return apiRequest<T>(path, init, false, 0, includeMetadata)
     clearSession()
   }
   if (!response.ok || !body.success) {
@@ -184,9 +193,52 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
   }
   const method = (init.method ?? "GET").toUpperCase()
   if (method !== "GET" && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: { path, method } }))
+    notifyDataInvalidated({ path, method })
+  }
+  if (includeMetadata) {
+    if (!body.pagination) throw new Error(`Missing pagination metadata from ${path}`)
+    return { data: body.data as T, pagination: body.pagination }
   }
   return body.data as T
+}
+
+// Real-time synchronization bus across tabs, windows, and panels
+const SYNC_CHANNEL_NAME = "careplus-sync-channel"
+let syncChannel: BroadcastChannel | null = null
+if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+  try {
+    syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME)
+    syncChannel.onmessage = (event) => {
+      if (event?.data?.type === "DATA_INVALIDATED" && event.data.detail) {
+        window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: event.data.detail, bubbles: true }))
+      }
+    }
+  } catch {
+    syncChannel = null
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === "careplus:sync-pulse" && event.newValue) {
+      try {
+        const payload = JSON.parse(event.newValue)
+        window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: payload, bubbles: true }))
+      } catch {}
+    }
+  })
+}
+
+export function notifyDataInvalidated(detail: { path: string; method: string; timestamp?: number }) {
+  if (typeof window === "undefined") return
+  const payload = { ...detail, timestamp: detail.timestamp ?? Date.now() }
+  window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: payload, bubbles: true }))
+  try {
+    syncChannel?.postMessage({ type: "DATA_INVALIDATED", detail: payload })
+  } catch {}
+  try {
+    localStorage.setItem("careplus:sync-pulse", JSON.stringify(payload))
+  } catch {}
 }
 
 export async function loadAuthenticatedImage(path?: string | null): Promise<string | null> {
@@ -229,6 +281,23 @@ export const api = {
     }),
   me: () => apiRequest<ApiUser>("/auth/me"),
   logout: () => apiRequest<null>("/auth/logout", { method: "POST", body: JSON.stringify({ refreshToken: getRefreshToken() }) }),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    apiRequest<{ message: string }>("/auth/change-password", { method: "POST", body: JSON.stringify(payload) }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ message: string; devResetToken?: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  verifyResetToken: (token: string) =>
+    apiRequest<{ valid: boolean; email: string }>("/auth/verify-reset-token", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  resetPassword: (payload: { token: string; newPassword: string }) =>
+    apiRequest<{ message: string }>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   listNotifications: (unreadOnly = false) => apiRequest<ApiNotification[]>(`/notifications?limit=100${unreadOnly ? "&unreadOnly=true" : ""}`),
   getUnreadNotificationCount: () => apiRequest<{ count: number }>("/notifications/unread-count"),
   markNotificationRead: (id: string) => apiRequest<ApiNotification>(`/notifications/${encodeURIComponent(id)}/read`, { method: "POST" }),
@@ -274,6 +343,7 @@ export const api = {
   setAdmissionReadyForDischarge: (admissionId: string, ready: boolean) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(admissionId)}/ready-for-discharge`, { method: "PATCH", body: JSON.stringify({ ready }) }),
   recordAdmissionDeposit: (id: string, payload: ApiRecordAdmissionDepositInput) => apiRequest<{ id: string; depositAmount: number | string; depositStatus: "PENDING" | "PAID" }>(`/wards/admissions/${encodeURIComponent(id)}/deposits`, { method: "POST", body: JSON.stringify(payload) }),
   getDischargePrintData: (id: string) => apiRequest<ApiDischargePrintData>(`/wards/admissions/${encodeURIComponent(id)}/print`),
+  getAdmissionSlipPrintData: (id: string) => apiRequest<ApiAdmissionSlipPrintData>(`/wards/admissions/${encodeURIComponent(id)}/slip`),
   createNurseAssignment: (payload: ApiNurseAssignmentInput) => apiRequest<ApiNurseAssignment>("/nursing/assignments", { method: "POST", body: JSON.stringify(payload) }),
   listNurseAssignments: (wardId?: string, shiftDate?: string) => apiRequest<ApiNurseAssignment[]>(`/nursing/assignments${wardId || shiftDate ? `?${new URLSearchParams({ ...(wardId ? { wardId } : {}), ...(shiftDate ? { shiftDate } : {}) }).toString()}` : ""}`),
   recordVitals: (payload: ApiRecordVitalsInput) => apiRequest<ApiPatientVitals>("/nursing/vitals", { method: "POST", body: JSON.stringify(payload) }),
@@ -367,12 +437,17 @@ export const api = {
   reviewUltrasound: (id: string, payload: ApiUltrasoundReviewInput) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/review`, { method: "PATCH", body: JSON.stringify(payload) }),
   verifyUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/verify`, { method: "PATCH" }),
   deliverUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/deliver`, { method: "PATCH" }),
+  cancelUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/cancel`, { method: "PATCH" }),
   uploadUltrasoundImages: (id: string, files: File[]) => { const body = new FormData(); files.forEach((file) => body.append("files", file)); return apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/images`, { method: "POST", body }) },
   listUltrasoundTemplates: () => apiRequest<ApiUltrasoundTemplate[]>("/ultrasound/templates"),
   listManageableUltrasoundTemplates: () => apiRequest<ApiUltrasoundTemplate[]>("/ultrasound/templates/manage"),
   updateUltrasoundTemplate: (id: string, sections: ApiUltrasoundTemplateField[]) => apiRequest<ApiUltrasoundTemplate>(`/ultrasound/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ sections }) }),
-  cancelUltrasound: (id: string) => apiRequest<ApiUltrasoundOrder>(`/ultrasound/${encodeURIComponent(id)}/cancel`, { method: "PATCH" }),
   getLabOrder: (id: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}`),
+  generateLabOrderInvoice: (orderId: string, payload?: { discountPercent?: number; discountReason?: string }) =>
+    apiRequest<ApiInvoice>(`/lab/orders/${encodeURIComponent(orderId)}/invoice`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
   createLabOrder: (payload: ApiCreateLabOrderInput, approval?: { token?: string; pin?: string }) => apiRequest<ApiLabOrder>("/lab/orders", {
     method: "POST",
     headers: {
@@ -407,6 +482,13 @@ export const api = {
     if (filters.status) params.set("status", filters.status)
     if (filters.itemType) params.set("itemType", filters.itemType)
     return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`)
+  },
+  listInvoicesPage: (filters: { search?: string; status?: string; itemType?: ApiInvoiceItem["itemType"]; page: number; pageSize: number }) => {
+    const params = new URLSearchParams({ page: String(filters.page), limit: String(filters.pageSize) })
+    if (filters.search) params.set("search", filters.search)
+    if (filters.status) params.set("status", filters.status)
+    if (filters.itemType) params.set("itemType", filters.itemType)
+    return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`, undefined, true, 0, true)
   },
   getInvoice: (id: string) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),
   createInvoice: (payload: ApiCreateInvoiceInput) => apiRequest<ApiInvoice>("/billing/invoices", { method: "POST", body: JSON.stringify(payload) }),
@@ -582,11 +664,19 @@ export const api = {
     const qs = new URLSearchParams()
     if (from) qs.set("from", from)
     if (to) qs.set("to", to)
-    return apiRequest<{ invoiceCount: number; totalBilled: number; totalCollected: number; totalOutstanding: number; discountsGiven: number }>(`/reports/revenue-summary${qs.toString() ? `?${qs.toString()}` : ""}`)
+    return apiRequest<{
+      invoiceCount: number
+      totalBilled: number
+      totalInvoiced: number
+      totalCollected: number
+      totalOutstanding: number
+      discountsGiven: number
+      allTime: { paidInvoices: number; partialInvoices: number; unpaidInvoices: number; wardCharges: number; labRevenue: number; pharmacyRevenue: number }
+    }>(`/reports/revenue-summary${qs.toString() ? `?${qs.toString()}` : ""}`)
   },
   getReportsRevenueTrend: (from?: string, to?: string) => {
     const qs = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()
-    return apiRequest<Array<{ label: string; value: number }>>(`/reports/revenue-trend${qs ? `?${qs}` : ""}`)
+    return apiRequest<Array<{ label: string; collected: number; invoiced: number }>>(`/reports/revenue-trend${qs ? `?${qs}` : ""}`)
   },
   getReportsBedOccupancy: (wardType?: ApiWardType) => apiRequest<{ totalBeds: number; occupiedBeds: number; occupancyRate: number }>(`/reports/bed-occupancy${wardType ? `?wardType=${wardType}` : ""}`),
   getReportsSurgeryStats: (date?: string, departmentId?: string) => apiRequest<Array<{ status: string; count: number }>>(`/reports/surgery-stats?${new URLSearchParams({ ...(date ? { date } : {}), ...(departmentId ? { departmentId } : {}) }).toString()}`),
@@ -663,12 +753,24 @@ export interface ApiDepartmentHod { id: string; name: string; specialization?: s
 export interface ApiDepartmentInput { name: string; hodId?: string | null; icon?: string | null; status: "ACTIVE" | "INACTIVE" }
 export interface ApiDepartment extends ApiDepartmentInput { id: string; createdAt?: string; updatedAt?: string; hod?: { id: string; user: { name: string }; specialization?: string | null } | null; _count?: { doctors: number; users: number; appointments: number } }
 
+export interface ApiBackupManifest {
+  version: string
+  app: string
+  schemaVersion: string
+  createdAt: string
+  environment: string
+  databaseChecksumSha256: string
+  tableCounts: Record<string, number>
+  uploadedFilesCount: number
+}
+
 export interface ApiBackup {
   id: string
   filename: string
   sizeBytes: number
   createdAt: string
   status: "SUCCESS" | "FAILED"
+  manifest?: ApiBackupManifest | null
 }
 
 export interface ApiNotification {
@@ -735,7 +837,7 @@ export interface ApiAdmission {
   transfers?: ApiTransferRecord[]
 }
 export interface ApiTransferRecord { id: string; admissionId: string; fromBedId: string; toBedId: string; transferDate: string; reason: string; createdBy?: string; fromBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } }; toBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } } }
-export interface ApiAdmitPatientInput { patientId: string; bedId: string; attendingDoctorId: string; admissionType?: ApiAdmissionType; admissionReason: string; depositAmount?: number; expectedStayDays?: number; dailyRate?: number }
+export interface ApiAdmitPatientInput { patientId: string; bedId: string; attendingDoctorId: string; admissionType?: ApiAdmissionType; admissionReason: string; depositAmount?: number; expectedStayDays?: number; dailyRate?: number; admissionNotes?: string }
 export interface ApiTransferInput { toBedId: string; reason: string }
 export interface ApiDischargeInput {
   diagnosis?: string
@@ -820,6 +922,7 @@ export interface ApiPatient {
 export interface ApiDoctor {
   id: string
   userId?: string
+  consultationFee?: number | string | null
   user: { id?: string; name: string; profilePictureUrl?: string | null }
   department: { id: string; name: string } | null
   specialization?: string | null
@@ -837,8 +940,22 @@ export interface ApiPublicDepartment { id: string; name: string; icon?: string |
 export interface ApiAppointment {
   id: string
   tokenNumber: number
-  patient: { mrNumber: string; firstName: string; lastName: string }
-  doctor: { id: string; user: { name: string }; department: { name: string } | null }
+  gender?: string | null
+  patient: {
+    mrNumber: string
+    firstName: string
+    lastName: string
+    gender?: string | null
+    phone?: string | null
+    age?: number | null
+    dateOfBirth?: string | null
+  }
+  doctor: {
+    id: string
+    consultationFee?: number | string | null
+    user: { name: string }
+    department: { name: string } | null
+  }
   appointmentDate: string
   timeSlot: string
   appointmentType: string
@@ -1073,7 +1190,21 @@ export interface ApiLabOrder {
   orderedAt: string
   orderNumber?: string
   invoiceId?: string | null
-  invoice?: { id: string; invoiceNumber: string; status: string }
+  invoice?: {
+    id: string
+    invoiceNumber: string
+    status: string
+    grandTotal?: number | string
+    subtotal?: number | string
+    discountAmount?: number | string
+    discountType?: string | null
+    discountReason?: string | null
+    taxAmount?: number | string
+    paidAmount?: number | string
+    balanceAmount?: number | string
+    items?: ApiInvoiceItem[]
+    payments?: ApiPayment[]
+  } | null
   criticalResult?: boolean
   sampleType?: string | null
   sampleCollectedAt?: string | null
@@ -1163,7 +1294,7 @@ export interface ApiScheduleUltrasoundInput { scheduledAt: string; technicianId:
 export interface ApiCompleteUltrasoundInput { findings: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; imageUrls?: string[]; imageCaptions?: string[] }
 export interface ApiUltrasoundReviewInput { findings?: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; amendmentReason?: string }
 export interface ApiUltrasoundOverview {
-  stats: { todayScans: number; pending: number; inProgress: number; awaitingVerification: number; urgent: number; todayRevenue: number }
+  stats: { todayScans: number; pending: number; inProgress: number; awaitingVerification: number; urgent: number; todayCollected: number }
   recentActivity: Array<{ id: string; examType: string; status: ApiUltrasoundStatus; priority: string; createdAt: string; updatedAt: string; patient: { firstName: string; lastName: string; mrNumber: string } }>
   scansPerDay: Array<{ day: string; count: number }>
 }
@@ -1287,6 +1418,7 @@ export interface ApiCreateConsultationInput {
   findings?: string
   clinicalNotes?: string
   followUpDate?: string
+  followUpInstructions?: string
   referral?: string
 }
 
@@ -1316,6 +1448,7 @@ export interface ApiConsultation {
   findings?: string | null
   clinicalNotes?: string | null
   followUpDate?: string | null
+  followUpInstructions?: string | null
   referral?: string | null
   prescriptionStatus: "DRAFT" | "SIGNED" | "COMPLETED"
   signedAt?: string | null
@@ -1366,6 +1499,7 @@ export interface ApiPayment {
   notes?: string | null
   createdAt: string
   receivedBy?: string
+  reversed?: boolean
 }
 
 export interface ApiInvoice {
@@ -1672,7 +1806,10 @@ export interface ApiPharmacyDiscountAudit {
   approvingAdmin: { id: string; name: string } | null
 }
 export interface ApiCreatePrescriptionInput {
-  consultationId: string
+  consultationId?: string
+  patientId?: string
+  doctorId?: string
+  status?: "DRAFT" | "SIGNED"
   padData?: {
     visitNumber?: string
     visitDate?: string
@@ -1746,7 +1883,7 @@ export interface ApiPrescriptionItem {
 }
 export interface ApiPrescription {
   id: string
-  consultationId: string
+  consultationId?: string | null
   patientId: string
   doctorId: string
   status: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID" | "DISPENSED"
@@ -1768,6 +1905,20 @@ export interface ApiPrescription {
   configurationSnapshot?: Record<string, unknown> | null
   patient?: { firstName: string; lastName: string; mrNumber?: string; phone?: string | null }
   doctor?: { user: { name: string } }
+  consultation?: {
+    id: string
+    followUpDate?: string | null
+    followUpInstructions?: string | null
+    appointment?: {
+      tokenNumber?: number | null
+      appointmentDate?: string | null
+    } | null
+    doctor?: {
+      user: {
+        name: string
+      }
+    } | null
+  } | null
 }
 
 export interface ApiAuditLog {
@@ -1849,6 +2000,7 @@ export interface ApiPatientProfileData {
   admissions: ApiAdmission[]
   ledgerEntries: ApiPatientLedgerEntry[]
   surgeries: ApiSurgery[]
+  prescriptions?: ApiPrescription[]
 }
 
 export type ApiPatientProfileConsultation = Omit<ApiConsultation, "appointment" | "doctor" | "prescriptions" | "labOrders" | "ultrasoundOrders"> & {
@@ -1961,6 +2113,46 @@ export interface ApiDischargePrintData {
   outstandingBalance: number
 }
 
+export interface ApiAdmissionSlipPrintData {
+  id: string
+  admissionDate: string
+  admissionType: string
+  admissionReason: string
+  admissionNotes?: string | null
+  depositAmount: number | string
+  depositStatus: string
+  dailyRate: number | string
+  status: string
+  patient: ApiPatient
+  bed: {
+    id: string
+    bedNumber: string
+    bedLabel?: string | null
+    dailyRate: number | string
+    room: {
+      roomNumber: string
+      ward: {
+        id: string
+        wardName: string
+        wardType: ApiWardType
+      }
+    }
+  }
+  attendingDoctor: {
+    id: string
+    specialization?: string | null
+    qualification?: string | null
+    user: {
+      id: string
+      name: string
+      staffProfile?: {
+        signatureUrl?: string | null
+        stampUrl?: string | null
+      } | null
+    }
+  }
+}
+
 export interface ApiConsultationPrescriptionPrintData {
   id: string
   diagnosis?: string | null
@@ -1977,8 +2169,10 @@ export interface ApiConsultationPrescriptionPrintData {
   oxygenSaturation?: number | null
   heightCm?: number | null
   vitalsEstimated: boolean
+  followUpDate?: string | null
+  followUpInstructions?: string | null
   patient: ApiPatient
-  appointment: { appointmentDate: string; timeSlot: string; tokenNumber: number }
+  appointment: { appointmentDate: string; timeSlot: string; tokenNumber: number; gender?: string | null }
   doctor: { id: string; qualification?: string | null; specialization?: string | null; user: { id: string; name: string; staffProfile?: { qualification?: string | null; signatureUrl?: string | null; stampUrl?: string | null } | null }; prescriptionPadConfig?: unknown }
   prescription: ApiPrescription
 }
@@ -1997,15 +2191,30 @@ export function toSurgery(surgery: ApiSurgery): Surgery {
   const start = new Date(surgery.scheduledStart)
   const end = new Date(surgery.scheduledEnd)
   const checklist = surgery.preOpChecklistJson ?? {}
+  const patient = surgery.patient ?? { firstName: "Unknown", lastName: "Patient", mrNumber: "" }
+  const patientName = `${patient.firstName ?? "Unknown"} ${patient.lastName ?? "Patient"}`.trim() || "Unknown Patient"
   return {
-    id: surgery.id, mrNumber: surgery.patient.mrNumber ?? "", patientName: `${surgery.patient.firstName} ${surgery.patient.lastName}`.trim(),
-    procedureName: surgery.surgeryType, surgeonId: surgery.surgeonId, surgeonName: surgery.surgeon.user.name,
-    assistantSurgeonName: surgery.assistantSurgeon?.user.name,
+    id: surgery.id,
+    mrNumber: patient.mrNumber ?? "",
+    patientName,
+    procedureName: surgery.surgeryType,
+    surgeonId: surgery.surgeonId,
+    surgeonName: surgery.surgeon?.user?.name ?? "Assigned surgeon",
+    assistantSurgeonName: surgery.assistantSurgeon?.user?.name,
     priority: surgery.priority === "EMERGENCY" ? "Emergency" : surgery.priority === "URGENT" ? "Urgent" : "Elective",
-    anesthesiaType: surgery.anesthesiaType ?? undefined, notes: surgery.notes ?? undefined,
-    otRoom: surgery.otRoom.name, scheduledDate: start.toISOString().slice(0, 10),
-    scheduledTime: start.toISOString().slice(11, 16), durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)),
-    status: otStatusMap[surgery.status] ?? "Scheduled", preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
+    anesthesiaType: surgery.anesthesiaType ?? undefined,
+    notes: surgery.notes ?? undefined,
+    otRoom: surgery.otRoom?.name ?? "OT Room",
+    scheduledDate: getHospitalDateKeyForTimestamp(surgery.scheduledStart),
+    scheduledTime: new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Karachi",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(start),
+    durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)),
+    status: otStatusMap[surgery.status] ?? "Scheduled",
+    preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
     activityLog: [],
   }
 }
@@ -2128,11 +2337,29 @@ export function toAppointment(appointment: ApiAppointment): Appointment {
     IN_CONSULTATION: "In Consultation", DONE: "Done", COMPLETED: "Done", CANCELLED: "Cancelled", EXPIRED: "Expired", NO_SHOW: "No-show",
   }
   const typeMap: Record<string, Appointment["type"]> = { NEW: "New Visit", FOLLOW_UP: "Follow-up", CONSULTATION: "Consultation" }
+  const rawGender = appointment.gender || appointment.patient.gender
+  const genderMap: Record<string, "Male" | "Female" | "Other"> = {
+    MALE: "Male",
+    FEMALE: "Female",
+    OTHER: "Other",
+    Male: "Male",
+    Female: "Female",
+    Other: "Other",
+  }
+  const gender = rawGender ? genderMap[rawGender] : undefined
+  const age = appointment.patient.age != null
+    ? appointment.patient.age
+    : appointment.patient.dateOfBirth
+    ? Math.max(0, new Date().getFullYear() - new Date(appointment.patient.dateOfBirth).getFullYear())
+    : undefined
+
   return {
     id: appointment.id,
     token: appointment.tokenNumber,
     mrNumber: appointment.patient.mrNumber,
     patientName: `${appointment.patient.firstName} ${appointment.patient.lastName}`.trim(),
+    age,
+    gender,
     doctorId: appointment.doctor.id,
     doctorName: appointment.doctor.user.name,
     department: appointment.doctor.department?.name ?? "General Medicine",
@@ -2201,7 +2428,7 @@ export function toInvoice(invoice: ApiInvoice, patient?: Patient): Invoice {
     patientName: joinedPatient?.name ?? (invoice.patientId ? "Deleted patient" : "Walk-in customer"),
     date: invoice.createdAt,
     lineItems: invoice.items.map((item) => ({ id: item.id, category: invoiceCategoryMap[item.itemType], description: item.description, qty: item.quantity, unitPrice: Number(item.unitPrice), discount: Number(item.discount) })),
-    payments: invoice.payments.map((payment) => ({ id: payment.id, amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.createdAt, receivedBy: payment.receivedBy, notes: payment.notes ?? undefined })),
+    payments: invoice.payments.map((payment) => ({ id: payment.id, amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.createdAt, receivedBy: payment.receivedBy, notes: payment.notes ?? undefined, reversed: payment.reversed })),
     status: invoice.status === "PAID" ? "Paid" : invoice.status === "PARTIAL" ? "Partial" : invoice.status === "VOID" ? "Void" : "Unpaid",
     voidReason: invoice.voidReason ?? undefined,
     voidedAt: invoice.voidedAt ?? undefined,

@@ -15,7 +15,7 @@ export const billingController = {
     const { patientId, status, search, itemType } = req.query as Record<string, string | undefined>;
     if (!req.user) throw new UnauthorizedError();
     const { items, total } = await billingService.list(req.user, { ...page, patientId, status, search, itemType });
-    sendSuccess(res, 200, { data: items, pagination: paginationMeta(page.page, page.limit, total) });
+    sendSuccess(res, 200, { data: items, pagination: { ...paginationMeta(page.page, page.limit, total), pageSize: page.limit } });
   }),
   getById: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
@@ -51,7 +51,7 @@ router.post(
 );
 router.post(
   "/invoices/:id/payments",
-  requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]),
+  requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "LAB_TECHNICIAN", "PHARMACIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"]),
   validate({ params: idParamSchema, body: recordPaymentSchema }),
   billingController.recordPayment
 );
