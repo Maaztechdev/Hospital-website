@@ -16,6 +16,8 @@ import { applyLabCriticalThresholdDefaults, formatLabReferenceRange, interpretLa
 import { canTransitionLabSampleStatus, canVerifyLabResult, isLabPaymentSatisfied } from "./lab.workflowUtils";
 import { consumeLabInventory } from "./labInventory.service";
 import { appendLabLedgerEntry } from "./labLedger.service";
+import { addIpdChargeInTransaction } from "@modules/ipd/ipdBilling.service";
+import { roundMoney } from "@common/utils/money";
 
 type LabTestInput = typeof createLabTestSchema._type;
 type LabPackageInput = typeof labPackageSchema._type;
@@ -28,6 +30,7 @@ type LabOrderBillingInput = {
   sampleType?: string;
   clinicalNotes?: string;
   consultationId?: string;
+  admissionId?: string;
   discountPercent?: number;
   discountReason?: string;
   referringClinicAccountId?: string;
@@ -66,8 +69,9 @@ async function ensureLabPaymentBeforeCollection(tx: Prisma.TransactionClient, or
   const required = await requirePaymentBeforeCollection(tx);
   const order = await tx.labOrder.findUniqueOrThrow({
     where: { id: orderId },
-    select: { invoice: { select: { balanceAmount: true } } },
+    select: { admissionId: true, invoice: { select: { balanceAmount: true } } },
   });
+  if (order.admissionId) return;
   if (required && !order.invoice) {
     throw new ConflictError("Payment is required before sample collection, but this order has no linked invoice. Ask billing staff to review it.");
   }
@@ -220,6 +224,14 @@ async function createBilledLabOrders(
       throw new BadRequestError(selectedPackage ? "The selected Lab package has no active tests" : "Active Lab test not found");
     }
     if (!selectedPackage && !selectedTest) throw new NotFoundError("Active Lab test not found");
+    const admission = input.admissionId
+      ? await tx.admission.findFirst({ where: { id: input.admissionId, patientId: input.patientId, status: "ACTIVE" } })
+      : null;
+    if (input.admissionId && !admission) throw new ConflictError("The selected admission is not active for this patient.");
+    const ipdInvoice = admission
+      ? await tx.invoice.findUnique({ where: { admissionId: admission.id } })
+      : null;
+    if (admission && !ipdInvoice) throw new ConflictError("This admission has no IPD invoice.");
     const clinicAccount = input.referringClinicAccountId
       ? await tx.labLedgerAccount.findFirst({
         where: { id: input.referringClinicAccountId, type: "RECEIVABLE", partyType: "CLINIC" },
@@ -256,7 +268,7 @@ async function createBilledLabOrders(
           sourceId: t.id,
         }));
 
-    const invoice = await createLabInvoiceInTransaction(tx, {
+    const invoice = ipdInvoice ?? await createLabInvoiceInTransaction(tx, {
       patientId: input.patientId,
       items: invoiceItems,
       discountPercent,
@@ -266,26 +278,18 @@ async function createBilledLabOrders(
       labPackageId: selectedPackage?.id,
       createdBy: actor.sub,
     });
-    const receivableAccount = clinicAccount ?? await tx.labLedgerAccount.upsert({
-      where: { patientId: patient.id },
-      create: {
-        type: "RECEIVABLE",
-        partyType: "PATIENT",
-        patientId: patient.id,
-        partyName: `${patient.firstName} ${patient.lastName}`.trim(),
-        partyPhone: patient.phone,
-        createdBy: actor.sub,
-      },
-      update: {},
-    });
-    if (Number(invoice.balanceAmount) > 0) {
-      await appendLabLedgerEntry(tx, {
-        accountId: receivableAccount.id,
-        type: "INVOICE_CHARGE",
-        amount: Number(invoice.balanceAmount),
-        invoiceId: invoice.id,
-        notes: `Lab invoice ${invoice.invoiceNumber}`,
-        createdBy: actor.sub,
+    if (!admission) {
+      const receivableAccount = clinicAccount ?? await tx.labLedgerAccount.upsert({
+        where: { patientId: patient.id },
+        create: {
+          type: "RECEIVABLE",
+          partyType: "PATIENT",
+          patientId: patient.id,
+          partyName: `${patient.firstName} ${patient.lastName}`.trim(),
+          partyPhone: patient.phone,
+          createdBy: actor.sub,
+        },
+        update: {},
       });
     }
     const orders = [];
@@ -301,10 +305,28 @@ async function createBilledLabOrders(
           clinicalNotes: input.clinicalNotes,
           createdBy: actor.sub,
           consultationId: input.consultationId,
+          admissionId: admission?.id,
           invoiceId: invoice.id,
           referringClinicAccountId: clinicAccount?.id,
         },
       });
+      if (admission) {
+        const gross = selectedPackage
+          ? roundMoney(new Prisma.Decimal(selectedPackage.price).div(selectedTests.length))
+          : roundMoney(test.price);
+        const discount = roundMoney(gross.mul(discountPercent).div(100));
+        await addIpdChargeInTransaction(tx, {
+          admissionId: admission.id,
+          itemType: "LAB",
+          description: `Lab: ${test.testName}`,
+          amount: gross,
+          discount,
+          sourceType: "LAB_ORDER",
+          sourceId: created.id,
+          sourceDepartment: "LAB",
+          createdBy: actor.sub,
+        });
+      }
       if (test.isSendOut) {
         if (!test.referenceLabSupplierId || test.sendOutCost == null) {
           throw new BadRequestError(`Send-out test "${test.testName}" is missing its reference lab or outsourced cost.`);
@@ -351,15 +373,17 @@ async function createBilledLabOrders(
       }, tx);
       orders.push(created);
     }
-    await writeAuditLog({
-      userId: actor.sub,
-      action: "CREATE",
-      module: "billing",
-      entityType: "Invoice",
-      entityId: invoice.id,
-      newValues: invoice,
-      req,
-    }, tx);
+    if (!admission) {
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "CREATE",
+        module: "billing",
+        entityType: "Invoice",
+        entityId: invoice.id,
+        newValues: invoice,
+        req,
+      }, tx);
+    }
     return { orders, invoice };
   });
   return result;

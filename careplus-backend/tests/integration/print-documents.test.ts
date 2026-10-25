@@ -89,7 +89,7 @@ describe("Print document data and structured discharge summaries", () => {
     expect(dischargePrint.status).toBe(200);
     expect(dischargePrint.body.data).toMatchObject({
       admission: { id: fixture.admissionId, dischargeDetails: { diagnosis: "Print E2E diagnosis" } },
-      outstandingBalance: 100,
+      outstandingBalance: 5100,
     });
   });
 });

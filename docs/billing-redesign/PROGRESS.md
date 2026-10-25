@@ -14,6 +14,7 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 ## Extra findings
 
 - Baseline frontend lint reports warnings; the baseline gate exits successfully. They are unrelated to Part 1A and will not be changed here.
+- The backend `lint` script references `eslint`, but that executable is unavailable in the installed dependencies. This is outside the Prompt 5 gate and was not changed.
 - The existing worktree contained many unrelated modifications before this prompt. They are being preserved and will not be included in the billing commit.
 
 ## Prompt 1A — Setup and verify Part 1A
@@ -108,3 +109,20 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 | All billing, filters, pagination, CSV, and department collection totals | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `Admin collects in Lab and Pharmacy and exports every filtered All billing row` | PASS; verifies Lab/Pharmacy payments in the department views and All billing totals, 22 filtered rows over two pages, staff/status/date/department/search filters, full CSV export, and 390px width. |
 | CSV escaping | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `CSV formatter escapes commas, quotes, and embedded newlines` | PASS using the shared `toCsv` helper. |
 | Existing department billing role flows | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | Lab Technician, Ultrasound staff, Pharmacist, and Receptionist collection/history scenarios | PASS — 4/4. |
+
+## Prompt 5 — Phase 4A IPD billing backend
+
+- Status: IN PROGRESS
+- Date: 2026-10-25
+- Inspection/ledger decision (recorded before implementation): `PatientLedgerEntry` currently records admission advance deposits only; it has no charge-line, refund, or category model. The IPD invoice and its `InvoiceItem`/`Payment` rows will be the sole ledger for new admission charges, deposits, collections, and refunds. Keep `PatientLedgerEntry` for historical compatibility and link new deposit mirror entries to their authoritative IPD invoice/payment rows rather than introducing a second charge ledger. Do not backfill legacy admissions without a uniquely attributable invoice/entry relationship.
+- Existing rate data: both `Ward.dailyRate` and `Bed.dailyRate` already exist, and `Admission.dailyRate` snapshots its starting rate. Bed transfers are timestamped in `BedTransfer`; daily rent will snapshot the selected bed and its active rate per billed day so historical lines do not change after bed/ward pricing edits.
+- Existing dispense flow uses FEFO batches inside a Prisma transaction; ward issues must reuse the same stock-selection/deduction primitives while posting to the admission's IPD invoice.
+- Status: DONE
+- Migration: `20261025000000_ipd_billing_backend` (additive; applied and verified on `careplus_test`).
+- Historical backfill: none; 0 legacy admissions backfilled. Admissions without a linked IPD invoice retain the legacy discharge path and are not silently converted into IPD invoices.
+- Implementation: admission creation now creates one IPD invoice; deposits/payments/refunds are payment rows; bed rent is cut-off/timezone aware and unique per admission/day; ward medicines reuse FEFO deductions and credit-line returns; Lab and Ultrasound admission orders post to the IPD invoice. Service charges and line reversals are reasoned/audited. Running bills, invoice listing, payment/refund/settlement endpoints, and the locked daily bed-rent job are wired.
+- Test coverage: `ipd-bed-rent-days.test.ts` verifies cutoff/day counting; `ipd-billing.database.test.ts` covers admission invoice uniqueness, bed-rent rate snapshots and idempotency, distributed-job lock, concurrent payments, refund limit, deposits, service reversals, Lab/Ultrasound posting, FEFO issues/returns, service RBAC, discharge settlement. `route-access-contract.test.ts` checks IPD route access against every role. Existing ward-admission and print-document fixtures were updated for linked invoices and FK-safe cleanup.
+- Focused verification: IPD/date tests and affected compatibility tests passed (4 suites, 22 tests). Focused route/service RBAC passed (2 suites, 182 tests).
+- Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 existing warnings); full backend Jest on `careplus_test` PASS — 62/62 suites, 444/444 tests, 0 snapshots.
+- Prisma schema validation and client generation passed after the schema update. Migration application was verified against `careplus_test`.
+- Commit hash: pending; to be recorded in the follow-up progress commit.

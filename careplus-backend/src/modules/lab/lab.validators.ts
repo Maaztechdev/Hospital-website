@@ -9,6 +9,7 @@ const createLabOrderFields = z.object({
   sampleType: z.string().optional(),
   clinicalNotes: z.string().max(1000).optional(),
   consultationId: z.string().uuid().optional(),
+  admissionId: z.string().uuid().optional(),
   discountPercent: z.number().finite().min(0).max(100).optional(),
   discountReason: z.string().trim().max(500).optional(),
   referringClinicAccountId: z.string().uuid().optional(),

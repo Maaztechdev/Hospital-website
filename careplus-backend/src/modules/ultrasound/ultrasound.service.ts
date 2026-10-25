@@ -8,6 +8,8 @@ import { getActorDoctorId } from "@common/utils/recordAuthorization";
 import { notifyUser } from "@common/utils/notify";
 import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { assertAmendmentReason, assertUltrasoundTransitionAllowed } from "./ultrasoundWorkflow";
+import { addIpdChargeInTransaction } from "@modules/ipd/ipdBilling.service";
+import { roundMoney } from "@common/utils/money";
 
 async function getActorUltrasoundDoctorId(actor: AccessTokenPayload): Promise<string> {
   const doctor = await prisma.doctor.findUnique({ where: { userId: actor.sub }, select: { id: true } });
@@ -486,7 +488,7 @@ export const ultrasoundService = {
     return prisma.ultrasoundOrder.findMany({ where: { patientId }, include, orderBy: { createdAt: "desc" } });
   },
 
-  async create(actor: AccessTokenPayload, input: { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string }, req?: Request) {
+  async create(actor: AccessTokenPayload, input: { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string; admissionId?: string }, req?: Request) {
     const doctorId = actor.role === "RADIOLOGIST" ? await getActorUltrasoundDoctorId(actor) : await getActorDoctorId(actor);
     if (!doctorId) throw new ConflictError("Doctor profile not found");
     return prisma.$transaction(async (tx) => {
@@ -496,9 +498,15 @@ export const ultrasoundService = {
       if (catalogItem?.enabled === false) throw new ConflictError("This ultrasound scan type is disabled");
       const feeAmount = input.feeAmount ?? Number(catalogItem?.fee ?? 0);
       const rawDiscount = input.discountAmount ?? 0;
-      const discountAmount = input.discountType === "PERCENTAGE" ? Math.round(feeAmount * rawDiscount / 100) : rawDiscount;
+      const discountAmount = roundMoney(input.discountType === "PERCENTAGE" ? feeAmount * rawDiscount / 100 : rawDiscount).toNumber();
       if (discountAmount > 0 && !input.discountReason?.trim()) throw new ConflictError("A reason is required for an ultrasound discount");
       if (discountAmount > feeAmount) throw new ConflictError("Discount cannot exceed the ultrasound fee");
+      const admission = input.admissionId
+        ? await tx.admission.findFirst({ where: { id: input.admissionId, patientId: input.patientId, status: "ACTIVE" } })
+        : null;
+      if (input.admissionId && !admission) throw new ConflictError("The selected admission is not active for this patient.");
+      const ipdInvoice = admission ? await tx.invoice.findUnique({ where: { admissionId: admission.id } }) : null;
+      if (admission && !ipdInvoice) throw new ConflictError("This admission has no IPD invoice.");
       const order = await tx.ultrasoundOrder.create({ data: {
         patientId: input.patientId,
         doctorId,
@@ -508,10 +516,25 @@ export const ultrasoundService = {
         discountAmount,
         notes: input.notes,
         consultationId: input.consultationId,
+        admissionId: admission?.id,
       } });
-      const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "ULTRASOUND");
-      const grandTotal = Math.max(0, Math.round(feeAmount - discountAmount));
-      const invoice = await tx.invoice.create({
+      let invoice = ipdInvoice;
+      if (admission && ipdInvoice) {
+        await addIpdChargeInTransaction(tx, {
+          admissionId: admission.id,
+          itemType: "ULTRASOUND",
+          description: `${input.examType} ultrasound`,
+          amount: feeAmount,
+          discount: discountAmount,
+          sourceType: "ULTRASOUND_ORDER",
+          sourceId: order.id,
+          sourceDepartment: "ULTRASOUND",
+          createdBy: actor.sub,
+        });
+      } else {
+        const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "ULTRASOUND");
+        const grandTotal = Math.max(0, Math.round(feeAmount - discountAmount));
+        invoice = await tx.invoice.create({
         data: {
           invoiceNumber,
           patientId: input.patientId,
@@ -539,6 +562,8 @@ export const ultrasoundService = {
           } },
         },
       });
+      }
+      if (!invoice) throw new ConflictError("Unable to link the Ultrasound order to an invoice.");
       const linkedOrder = await tx.ultrasoundOrder.update({ where: { id: order.id }, data: { invoiceId: invoice.id }, include });
       await writeAuditLog({
         userId: actor.sub,

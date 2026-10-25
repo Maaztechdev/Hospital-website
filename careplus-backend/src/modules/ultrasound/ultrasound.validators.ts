@@ -14,6 +14,7 @@ export const createUltrasoundOrderSchema = z.object({
   discountReason: z.string().trim().max(1000).optional(),
   notes: z.string().max(2000).optional(),
   consultationId: z.string().uuid().optional(),
+  admissionId: z.string().uuid().optional(),
 }).superRefine(({ feeAmount = 0, discountAmount = 0, discountType, discountReason }, context) => {
   if (discountType === "PERCENTAGE" && discountAmount > 100) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["discountAmount"], message: "Percentage discount cannot exceed 100%" });

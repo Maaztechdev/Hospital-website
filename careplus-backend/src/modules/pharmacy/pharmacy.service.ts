@@ -92,7 +92,7 @@ async function appendPharmacyLedgerEntry(
   });
 }
 
-async function deductStockFefo(
+export async function deductStockFefo(
   tx: Prisma.TransactionClient,
   medicineId: string,
   quantity: number,

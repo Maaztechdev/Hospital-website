@@ -49,6 +49,18 @@ const contracts: RouteContract[] = [
   { method: "get", path: "/pharmacy/khata/accounts", roles: ["ADMIN", "PHARMACIST"] }, { method: "post", path: "/pharmacy/khata/accounts", roles: ["ADMIN", "PHARMACIST"] }, { method: "get", path: "/pharmacy/khata/accounts/:accountId", roles: ["ADMIN", "PHARMACIST"] }, { method: "post", path: "/pharmacy/khata/accounts/:accountId/payments", roles: ["ADMIN", "PHARMACIST"] }, { method: "post", path: "/pharmacy/khata/accounts/:accountId/adjustments", roles: ["ADMIN", "PHARMACIST"] },
   { method: "get", path: "/billing/invoices", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] }, { method: "get", path: "/billing/invoices/:id", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] }, { method: "post", path: "/billing/invoices", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] }, { method: "post", path: "/billing/invoices/:id/payments", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "LAB_TECHNICIAN", "PHARMACIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] }, { method: "post", path: "/billing/invoices/:id/void", roles: ["ADMIN", "BILLING_MANAGER"] },
   { method: "get", path: "/wards/", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "post", path: "/wards/", roles: ["ADMIN"] }, { method: "post", path: "/wards/rooms", roles: ["ADMIN"] }, { method: "post", path: "/wards/beds", roles: ["ADMIN"] }, { method: "get", path: "/wards/beds/availability", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "patch", path: "/wards/beds/:id/status", roles: ["ADMIN", "NURSE"] }, { method: "get", path: "/wards/admissions", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "get", path: "/wards/admissions/:id/print", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "get", path: "/wards/admissions/:id", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "post", path: "/wards/admissions", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] }, { method: "post", path: "/wards/admissions/:id/deposits", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] }, { method: "post", path: "/wards/admissions/:id/transfer", roles: ["ADMIN", "NURSE", "DOCTOR"] }, { method: "post", path: "/wards/admissions/:id/discharge", roles: ["ADMIN", "DOCTOR"] },
+  { method: "get", path: "/wards/service-charges", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] },
+  { method: "post", path: "/wards/service-charges", roles: ["ADMIN"] },
+  { method: "get", path: "/wards/ipd/invoices", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] },
+  { method: "get", path: "/wards/admissions/:id/running-bill", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] },
+  { method: "post", path: "/wards/admissions/:id/service-lines", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"] },
+  { method: "post", path: "/wards/admissions/:id/invoice-items/:itemId/reversals", roles: ["ADMIN", "BILLING_MANAGER"] },
+  { method: "post", path: "/wards/admissions/:id/medicine-orders", roles: ["DOCTOR", "NURSE"] },
+  { method: "post", path: "/wards/admissions/:id/medicine-orders/:orderId/issue", roles: ["ADMIN", "PHARMACIST"] },
+  { method: "post", path: "/wards/admissions/:id/medicine-order-items/:orderItemId/returns", roles: ["ADMIN", "PHARMACIST"] },
+  { method: "post", path: "/wards/admissions/:id/payments", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] },
+  { method: "post", path: "/wards/admissions/:id/refunds", roles: ["ADMIN", "BILLING_MANAGER"] },
+  { method: "post", path: "/wards/admissions/:id/settle", roles: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"] },
   { method: "post", path: "/nursing/assignments", roles: ["ADMIN"] }, { method: "get", path: "/nursing/assignments" }, { method: "post", path: "/nursing/vitals", roles: ["ADMIN", "NURSE", "DOCTOR"] }, { method: "get", path: "/nursing/vitals/:id", roles: ["ADMIN", "NURSE", "DOCTOR"] }, { method: "post", path: "/nursing/tasks", roles: ["ADMIN", "NURSE", "DOCTOR"] }, { method: "post", path: "/nursing/tasks/:id/complete", roles: ["ADMIN", "NURSE"] }, { method: "get", path: "/nursing/tasks/:id", roles: ["ADMIN", "NURSE", "DOCTOR"] },
   { method: "get", path: "/ot/rooms" }, { method: "get", path: "/ot/surgeries", roles: ["ADMIN", "DOCTOR", "NURSE"] }, { method: "get", path: "/ot/surgeries/:id", roles: ["ADMIN", "DOCTOR", "NURSE"] }, { method: "post", path: "/ot/surgeries", roles: ["ADMIN", "DOCTOR"] }, { method: "patch", path: "/ot/surgeries/:id/checklist", roles: ["ADMIN", "DOCTOR", "NURSE"] }, { method: "post", path: "/ot/surgeries/:id/start", roles: ["ADMIN", "DOCTOR"] }, { method: "post", path: "/ot/surgeries/:id/recovery", roles: ["ADMIN", "DOCTOR", "NURSE"] }, { method: "post", path: "/ot/surgeries/:id/complete", roles: ["ADMIN", "DOCTOR"] }, { method: "post", path: "/ot/surgeries/:id/cancel", roles: ["ADMIN", "DOCTOR"] },
   { method: "get", path: "/notifications" }, { method: "get", path: "/notifications/unread-count" }, { method: "post", path: "/notifications/:id/read" }, { method: "post", path: "/notifications/mark-all-read" },
@@ -108,6 +120,21 @@ describe("Integration: complete protected route access contract", () => {
     expect(response.status).toBe(403);
     expect(response.body.success).toBe(false);
   });
+
+  it.each(contracts.filter((contract) => contract.path.startsWith("/wards/service-charges") || contract.path.startsWith("/wards/ipd/") || contract.path.includes("/running-bill") || contract.path.includes("/service-lines") || contract.path.includes("/invoice-items/") || contract.path.includes("/medicine-orders") || contract.path.includes("/medicine-order-items/") || contract.path.endsWith("/payments") || contract.path.endsWith("/refunds") || contract.path.endsWith("/settle")))(
+    "$method $path enforces IPD access for every role",
+    async (contract) => {
+      for (const role of Object.keys(credentials) as Role[]) {
+        const response = await send(contract.method, materialize(contract.path), await tokenFor(role));
+        if (contract.roles?.includes(role)) {
+          expect(response.status).not.toBe(401);
+          expect(response.status).not.toBe(403);
+        } else {
+          expect(response.status).toBe(403);
+        }
+      }
+    },
+  );
 
   it("allows receptionists to read the OPD queue", async () => {
     const response = await request(app)
