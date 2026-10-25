@@ -16,6 +16,7 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Baseline frontend lint reports warnings; the baseline gate exits successfully. They are unrelated to Part 1A and will not be changed here.
 - The backend `lint` script references `eslint`, but that executable is unavailable in the installed dependencies. This is outside the Prompt 5 gate and was not changed.
 - The existing worktree contained many unrelated modifications before this prompt. They are being preserved and will not be included in the billing commit.
+- Billing Manager patient-profile access for IPD currently uses the shared `patients.view` permission, which also grants the patient list and clinical-summary read routes. A narrower billing-only profile route remains a follow-up.
 
 ## Prompt 1A — Setup and verify Part 1A
 
@@ -125,3 +126,22 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 existing warnings); full backend Jest on `careplus_test` PASS — 62/62 suites, 444/444 tests, 0 snapshots.
 - Prisma schema validation and client generation passed after the schema update. Migration application was verified against `careplus_test`.
 - Commit hash: `e253101d86702fe93c077a86ddab4822e3dd33ac` (`feat(billing): implement IPD billing backend`).
+
+## Prompt 6 — Phase 4B IPD billing frontend
+
+- Status: DONE
+- Date: 2026-10-26
+- Commit hash: `0bc0595d6440ebc7df43044f854f2c91cabd4285` (`feat(billing): complete IPD billing frontend`).
+- No schema change or migration was required.
+- Added reusable IPD running-bill panels showing Bed, Medicines, Services, and Tests, net deposits/payments/refunds, payment history, role-gated service/payment/reversal actions, and print links.
+- Added Pharmacy's Issue to ward panel with active-admission selection, pending orders, FEFO batch history, issue operation, and returns. Ward-round views now link Lab and Ultrasound orders to their admission and let Doctors/Nurses request ward medicines.
+- Added discharge final-bill preview and settlement/refund workflow, patient Billing and Admissions views, read-only ward bill status, Admin IPD summary figures, billing IPD filter initialization, and interim/final IPD print document.
+- Billing Manager patient-profile access is enabled for the IPD billing view; patient read-route contracts and service access tests cover the role. The broader shared-permission effect is recorded under Extra findings.
+- Backend read APIs for Pharmacy ward orders and active admissions restrict access to Admin and Pharmacist; FEFO batch movements appear in order history.
+- Backend build: PASS (`npm --prefix careplus-backend run build`, exit 0).
+- Frontend build: PASS (`npm --prefix careplus-frontend run build`, exit 0; Vite reported the existing large-chunk warning).
+- Frontend lint: PASS (`npm --prefix careplus-frontend run lint -- --quiet`, exit 0).
+- Full backend Jest on `careplus_test`: PASS — 62/62 suites, 449/449 tests, 0 snapshots (`npm --prefix careplus-backend test -- --forceExit`).
+- Focused IPD and route-access verification: PASS — 2/2 suites, 187/187 tests; updated route-contract suite: 1/1 suite, 178/178 tests.
+- IPD Playwright flow: PASS — 1/1 test at 390px, covering Pharmacy FEFO issue, service line, deposit, role-gated collection/refund, discharge settlement, final print, and responsive width.
+- Extra finding: Jest's Redis connection leaves a TCP handle open after focused suites complete. `--forceExit` was used for the passing full-suite run after confirming Jest reported all test results.
