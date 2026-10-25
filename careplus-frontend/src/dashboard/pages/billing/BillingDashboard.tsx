@@ -39,10 +39,11 @@ export default function BillingDashboard() {
   const filtered = React.useMemo(() => invoicePage?.data.map((invoice) => toInvoice(invoice)) ?? [], [invoicePage])
   const totalInvoices = invoicePage?.pagination.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalInvoices / pageSize))
+  const isReceptionist = currentUser?.role === "receptionist"
   const availableDepartments: ApiInvoiceDepartment[] = currentUser?.role === "admin" || currentUser?.role === "billing_manager"
     ? ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND", "IPD"]
     : currentUser?.role === "receptionist"
-      ? ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND"]
+      ? ["RECEPTION"]
       : currentUser?.role === "lab_technician"
         ? ["LAB"]
         : currentUser?.role === "pharmacist"
@@ -57,7 +58,7 @@ export default function BillingDashboard() {
     api.listInvoicesPage({
       search: search.trim() || undefined,
       status: statusFilter === "all" ? undefined : statusFilter,
-      department: departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment,
+      department: isReceptionist ? "RECEPTION" : departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       page,
@@ -69,10 +70,11 @@ export default function BillingDashboard() {
       })
       .finally(() => { if (!cancelled) setInvoiceLoading(false) })
     return () => { cancelled = true }
-  }, [page, pageSize, search, statusFilter, departmentFilter, dateFrom, dateTo, toast])
+  }, [page, pageSize, search, statusFilter, departmentFilter, dateFrom, dateTo, toast, isReceptionist])
 
   const today = getHospitalDateKey()
   React.useEffect(() => {
+    if (isReceptionist) return
     let cancelled = false
     api.getReportsRevenueSummary(today, today)
       .then((summary) => { if (!cancelled) setTodayRevenue(summary) })
@@ -80,13 +82,16 @@ export default function BillingDashboard() {
         if (!cancelled) toast({ title: "Unable to load today's billing totals", description: error.message, variant: "error" })
       })
     return () => { cancelled = true }
-  }, [today, toast])
+  }, [today, toast, isReceptionist])
 
   return (
     <div className="flex flex-col gap-4">
-      <DashboardPageHeader title="Billing" action={<Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> New Invoice</Button>} />
+      <DashboardPageHeader title="Billing" action={<>
+        {isReceptionist && <Button size="sm" variant="outline" onClick={() => navigate("/dashboard/billing/collect")}><Receipt className="h-4 w-4" /> Collect payments</Button>}
+        <Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> New Invoice</Button>
+      </>} />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {!isReceptionist && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <StatCard label="Today's Collected" value={todayRevenue ? formatCurrency(todayRevenue.totalCollected) : "Loading…"} icon={Wallet} tone="success" />
         <StatCard label="Today's Invoiced" value={todayRevenue ? formatCurrency(todayRevenue.totalInvoiced) : "Loading…"} icon={Receipt} tone="primary" />
         <StatCard label="Paid Invoices (All Time)" value={todayRevenue?.allTime.paidInvoices.toString() ?? "Loading…"} icon={Receipt} tone="success" />
@@ -95,9 +100,9 @@ export default function BillingDashboard() {
         <StatCard label="Ward Charges" value={todayRevenue ? formatCurrency(todayRevenue.allTime.wardCharges) : "Loading…"} icon={BedDouble} tone="primary" />
         <StatCard label="Lab Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.labRevenue) : "Loading…"} icon={FlaskConical} tone="primary" />
         <StatCard label="Pharmacy Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.pharmacyRevenue) : "Loading…"} icon={Pill} tone="primary" />
-      </div>
+      </div>}
 
-      <Card>
+      {!isReceptionist && <Card>
         <CardHeader><CardTitle>Monthly Revenue Report</CardTitle></CardHeader>
         <CardContent>
           <BarChartWidget data={[
@@ -105,18 +110,18 @@ export default function BillingDashboard() {
             { label: "May", value: 742000 }, { label: "Jun", value: 810000 }, { label: "Jul", value: 890000 }, { label: "Aug", value: 210000 },
           ]} />
         </CardContent>
-      </Card>
+      </Card>}
 
       <div className="flex flex-col gap-3">
         <FilterBar search={search} onSearchChange={(value) => { setSearch(value); setPage(1) }} searchPlaceholder="Search invoice, patient, or MR number…">
           <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "REFUNDED", label: "Refunded" }, { value: "PARTIALLY_REFUNDED", label: "Partially refunded" }, { value: "VOID", label: "Void" }]} />
-          <FilterSelect label="Department" value={departmentFilter} onChange={(value) => { setDepartmentFilter(value); setPage(1) }} options={[
+          {!isReceptionist && <FilterSelect label="Department" value={departmentFilter} onChange={(value) => { setDepartmentFilter(value); setPage(1) }} options={[
             { value: "all", label: "All departments" },
             ...availableDepartments.map((department) => ({
               value: department,
               label: department === "RECEPTION" ? "Reception" : department === "IPD" ? "IPD" : department[0] + department.slice(1).toLowerCase(),
             })),
-          ]} />
+          ]} />}
         </FilterBar>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs text-[var(--cp-ink-soft)]">

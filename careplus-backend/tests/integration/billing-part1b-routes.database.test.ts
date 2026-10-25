@@ -132,4 +132,34 @@ describe("Integration: billing Part 1B route authorization matrix", () => {
       }
     }
   });
+
+  it("filters outstanding invoices across selected departments and scopes the billing staff lookup", async () => {
+    const receptionistAuth = { Authorization: `Bearer ${token("RECEPTIONIST")}` };
+    const list = await request(app)
+      .get("/api/v1/billing/invoices?departments=LAB,PHARMACY,ULTRASOUND&status=OUTSTANDING&page=1&limit=100")
+      .set(receptionistAuth);
+
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ department: "LAB" }),
+      expect.objectContaining({ department: "PHARMACY" }),
+      expect.objectContaining({ department: "ULTRASOUND" }),
+    ]));
+    expect(list.body.data.every((invoice: { department: string; status: string }) =>
+      ["LAB", "PHARMACY", "ULTRASOUND"].includes(invoice.department)
+      && ["UNPAID", "FINALIZED", "DRAFT", "PARTIAL"].includes(invoice.status),
+    )).toBe(true);
+    expect(list.body.pagination).toMatchObject({ page: 1, pageSize: 100, total: expect.any(Number) });
+
+    const labStaff = await request(app)
+      .get("/api/v1/billing/staff?department=LAB")
+      .set({ Authorization: `Bearer ${token("LAB_TECHNICIAN")}` });
+    expect(labStaff.status).toBe(200);
+    expect(labStaff.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: userId })]));
+
+    const crossDepartmentStaff = await request(app)
+      .get("/api/v1/billing/staff?department=PHARMACY")
+      .set({ Authorization: `Bearer ${token("LAB_TECHNICIAN")}` });
+    expect(crossDepartmentStaff.status).toBe(403);
+  });
 });

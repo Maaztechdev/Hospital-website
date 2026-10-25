@@ -242,6 +242,7 @@ export const billingService = {
     search?: string;
     itemType?: string;
     department?: InvoiceDepartment;
+    departments?: InvoiceDepartment[];
     dateFrom?: string;
     dateTo?: string;
     createdBy?: string;
@@ -249,18 +250,22 @@ export const billingService = {
     requireBillingAccess(actor.role);
     if (params.patientId) await assertPatientAccess(actor, params.patientId);
     if (params.department) requireDepartmentAccess(actor.role, params.department);
+    params.departments?.forEach((department) => requireDepartmentAccess(actor.role, department));
     const allowedDepartments = billingDepartmentsByRole[actor.role];
     const createdAt = dateRange(params.dateFrom, params.dateTo);
     const where: Prisma.InvoiceWhereInput = {
       ...(allowedDepartments ? { department: { in: allowedDepartments } } : {}),
       ...(params.department ? { department: params.department } : {}),
+      ...(!params.department && params.departments ? { department: { in: params.departments } } : {}),
       ...(params.patientId ? { patientId: params.patientId } : {}),
       ...(params.createdBy ? { createdBy: params.createdBy } : {}),
       ...(createdAt ? { createdAt } : {}),
       ...(params.status ? {
-        status: params.status === "UNPAID"
-          ? { in: ["UNPAID", "FINALIZED", "DRAFT"] }
-          : params.status as never,
+        status: params.status === "OUTSTANDING"
+          ? { in: ["UNPAID", "FINALIZED", "DRAFT", "PARTIAL"] }
+          : params.status === "UNPAID"
+            ? { in: ["UNPAID", "FINALIZED", "DRAFT"] }
+            : params.status as never,
       } : {}),
       ...(params.itemType ? { items: { some: { itemType: params.itemType as never } } } : {}),
       ...(params.search ? {
@@ -277,6 +282,26 @@ export const billingService = {
       prisma.invoice.count({ where }),
     ]);
     return { items, total };
+  },
+
+  async listStaff(actor: AccessTokenPayload, department?: InvoiceDepartment) {
+    requireBillingAccess(actor.role);
+    if (department) requireDepartmentAccess(actor.role, department);
+    const allowedDepartments = billingDepartmentsByRole[actor.role];
+    const invoices = await prisma.invoice.findMany({
+      where: {
+        ...(allowedDepartments ? { department: { in: allowedDepartments } } : {}),
+        ...(department ? { department } : {}),
+      },
+      distinct: ["createdBy"],
+      select: { createdBy: true },
+    });
+    const users = await prisma.user.findMany({
+      where: { id: { in: invoices.map((invoice) => invoice.createdBy) } },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+    return users;
   },
 
   async getById(actor: AccessTokenPayload, id: string) {

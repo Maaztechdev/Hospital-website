@@ -489,6 +489,7 @@ export const api = {
     status?: string;
     itemType?: ApiInvoiceItem["itemType"];
     department?: ApiInvoiceDepartment;
+    departments?: ApiInvoiceDepartment[];
     dateFrom?: string;
     dateTo?: string;
     patientId?: string;
@@ -499,6 +500,7 @@ export const api = {
     if (filters.status) params.set("status", filters.status)
     if (filters.itemType) params.set("itemType", filters.itemType)
     if (filters.department) params.set("department", filters.department)
+    if (filters.departments?.length) params.set("departments", filters.departments.join(","))
     if (filters.dateFrom) params.set("dateFrom", filters.dateFrom)
     if (filters.dateTo) params.set("dateTo", filters.dateTo)
     if (filters.patientId) params.set("patientId", filters.patientId)
@@ -510,6 +512,7 @@ export const api = {
     status?: string;
     itemType?: ApiInvoiceItem["itemType"];
     department?: ApiInvoiceDepartment;
+    departments?: ApiInvoiceDepartment[];
     dateFrom?: string;
     dateTo?: string;
     patientId?: string;
@@ -522,12 +525,14 @@ export const api = {
     if (filters.status) params.set("status", filters.status)
     if (filters.itemType) params.set("itemType", filters.itemType)
     if (filters.department) params.set("department", filters.department)
+    if (filters.departments?.length) params.set("departments", filters.departments.join(","))
     if (filters.dateFrom) params.set("dateFrom", filters.dateFrom)
     if (filters.dateTo) params.set("dateTo", filters.dateTo)
     if (filters.patientId) params.set("patientId", filters.patientId)
     if (filters.createdBy) params.set("createdBy", filters.createdBy)
     return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`, undefined, true, 0, true)
   },
+  listBillingStaff: (department?: ApiInvoiceDepartment) => apiRequest<ApiBillingStaff[]>(`/billing/staff${department ? `?department=${encodeURIComponent(department)}` : ""}`),
   getInvoice: (id: string) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),
   createInvoice: (payload: ApiCreateInvoiceInput) => apiRequest<ApiInvoice>("/billing/invoices", { method: "POST", body: JSON.stringify(payload) }),
   recordPayment: (id: string, payload: ApiRecordPaymentInput) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}/payments`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload) }),
@@ -1571,6 +1576,11 @@ export interface ApiInvoice {
   createdBy?: string
   items: ApiInvoiceItem[]
   payments: ApiPayment[]
+}
+
+export interface ApiBillingStaff {
+  id: string
+  name: string
 }
 
 export interface ApiCreateInvoiceInput {

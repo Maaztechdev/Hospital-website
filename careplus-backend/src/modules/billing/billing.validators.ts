@@ -88,14 +88,21 @@ export const listInvoicesQuerySchema = z.object({
   limit: z.string().optional(),
   patientId: z.string().uuid().optional(),
   department: z.nativeEnum(InvoiceDepartment).optional(),
+  departments: z.string().transform((value) => value.split(",")).pipe(
+    z.array(z.nativeEnum(InvoiceDepartment)).min(1).optional(),
+  ).optional(),
   dateFrom: dateKeySchema.optional(),
   dateTo: dateKeySchema.optional(),
   createdBy: z.string().uuid().optional(),
-  status: z.nativeEnum(InvoiceStatus).optional(),
+  status: z.union([z.nativeEnum(InvoiceStatus), z.literal("OUTSTANDING")]).optional(),
   search: z.string().trim().max(120).optional(),
   itemType: z.nativeEnum(InvoiceItemType).optional(),
 }).refine((range) => !range.dateFrom || !range.dateTo || range.dateFrom <= range.dateTo, {
   message: "dateFrom must be on or before dateTo",
+});
+
+export const billingStaffQuerySchema = z.object({
+  department: z.nativeEnum(InvoiceDepartment).optional(),
 });
 
 export const billingDateRangeSchema = z.object({

@@ -10,13 +10,13 @@ import { useDashboard } from "@/dashboard/store/DashboardContext"
 import type { InvoiceLineItem, Patient } from "@/dashboard/types"
 import { PatientSearchSelect } from "@/dashboard/components/PatientSearchSelect"
 import { formatCurrency, generateId } from "@/dashboard/lib/format"
-import { api, toInvoice } from "@/lib/api"
+import { api, toInvoice, type ApiInvoiceDepartment } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
 
 type DiscountType = "FLAT" | "PERCENTAGE"
 type InvoiceDraftItem = InvoiceLineItem & { discountType: DiscountType }
 
-export function CreateInvoiceModal({ open, onClose, prefillMR, appointmentId }: { open: boolean; onClose: () => void; prefillMR?: string; appointmentId?: string }) {
+export function CreateInvoiceModal({ open, onClose, prefillMR, appointmentId, department = "RECEPTION" }: { open: boolean; onClose: () => void; prefillMR?: string; appointmentId?: string; department?: ApiInvoiceDepartment }) {
   const { patients, dispatch } = useDashboard()
   const { toast } = useToast()
   const navigate = useNavigate()
@@ -107,7 +107,7 @@ export function CreateInvoiceModal({ open, onClose, prefillMR, appointmentId }: 
     savingRef.current = true
     setSaving(true)
     try {
-      const created = await api.createInvoice({ department: "RECEPTION", patientId: patient.id, appointmentId, items: items.map((item) => ({ itemType: item.category.toUpperCase() as "CONSULTATION" | "LAB" | "MEDICINE" | "WARD" | "OT" | "OTHER", description: item.description.trim(), quantity: item.qty, unitPrice: item.unitPrice, discount: item.discount, discountType: item.discountType })) })
+      const created = await api.createInvoice({ department, patientId: patient.id, appointmentId, items: items.map((item) => ({ itemType: item.category.toUpperCase() as "CONSULTATION" | "LAB" | "MEDICINE" | "WARD" | "OT" | "OTHER", description: item.description.trim(), quantity: item.qty, unitPrice: item.unitPrice, discount: item.discount, discountType: item.discountType })) })
       const fresh = await api.getInvoice(created.id)
       dispatch({ type: "UPSERT_INVOICE", invoice: toInvoice(fresh, patient) })
       toast({ title: "Invoice created", description: `${fresh.invoiceNumber} raised for ${patient.name}.`, variant: "success" })

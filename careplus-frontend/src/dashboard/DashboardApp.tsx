@@ -32,6 +32,7 @@ const UltrasoundOverviewPage = lazy(() => import("@/dashboard/pages/ultrasound/U
 const UltrasoundReportsPage = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundReportsPage"))
 const UltrasoundAuditTrailPage = lazy(() => import("@/dashboard/pages/ultrasound/UltrasoundAuditTrailPage"))
 const InvoiceDetail = lazy(() => import("@/dashboard/pages/billing/InvoiceDetail"))
+const DepartmentBillingPanel = lazy(() => import("@/dashboard/pages/billing/DepartmentBillingPanel"))
 const NursePanel = lazy(() => import("@/dashboard/pages/nurse/NursePanel"))
 const OTDashboard = lazy(() => import("@/dashboard/pages/ot/OTDashboard"))
 const WardRoundPage = lazy(() => import("@/dashboard/pages/ward/WardRoundPage"))
@@ -47,6 +48,8 @@ const PharmacyReportsPage = lazy(() => import("@/dashboard/pages/pharmacy/Pharma
 const PharmacyKhataPage = lazy(() => import("@/dashboard/pages/pharmacy/PharmacyKhataPage"))
 const UsersPage = lazy(() => import("@/dashboard/pages/admin/UsersPage"))
 const BackupPage = lazy(() => import("@/dashboard/pages/admin/BackupPage"))
+const ForgotPassword = lazy(() => import("@/dashboard/pages/ForgotPassword"))
+const ResetPassword = lazy(() => import("@/dashboard/pages/ResetPassword"))
 const DashboardNotFound = lazy(() => import("@/dashboard/pages/DashboardNotFound"))
 
 const DEFAULT_WARNING_LEAD_MS = 2 * 60_000
@@ -268,7 +271,11 @@ export default function DashboardApp() {
         />
         <Route
           path="lab/invoices"
-          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist"]}><LabInvoicesPage /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist", "lab_technician"]}><LabInvoicesPage /></RoleGuard></DashboardShell>}
+        />
+        <Route
+          path="lab/billing"
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "lab_technician"]}><DepartmentBillingPanel department="LAB" title="Lab Billing" /></RoleGuard></DashboardShell>}
         />
         <Route
           path="lab/:orderId"
@@ -288,6 +295,10 @@ export default function DashboardApp() {
           element={<DashboardShell><RoleGuard allow={["admin"]}><UltrasoundAuditTrailPage /></RoleGuard></DashboardShell>}
         />
         <Route
+          path="ultrasound/billing"
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "ultrasound_tech", "ultrasound_technician"]}><DepartmentBillingPanel department="ULTRASOUND" title="Ultrasound Billing" /></RoleGuard></DashboardShell>}
+        />
+        <Route
           path="ultrasound"
           element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "lab_technician", "ultrasound_tech", "ultrasound_technician", "radiologist", "nurse"]}><UltrasoundDashboard /></RoleGuard></DashboardShell>}
         />
@@ -295,6 +306,10 @@ export default function DashboardApp() {
         <Route
           path="pharmacy/billing"
           element={<DashboardShell><RoleGuard allow={["admin", "pharmacist"]}><PharmacyBillingPage /></RoleGuard></DashboardShell>}
+        />
+        <Route
+          path="pharmacy/invoice-history"
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "pharmacist"]}><DepartmentBillingPanel department="PHARMACY" title="Pharmacy Billing History" /></RoleGuard></DashboardShell>}
         />
 
         <Route
@@ -337,12 +352,16 @@ export default function DashboardApp() {
         />
 
         <Route
+          path="billing/collect"
+          element={<DashboardShell><RoleGuard allow={["receptionist"]}><DepartmentBillingPanel departments={["LAB", "PHARMACY", "ULTRASOUND"]} title="Collect Department Payments" collectOnly /></RoleGuard></DashboardShell>}
+        />
+        <Route
           path="billing"
           element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist"]}><BillingDashboard /></RoleGuard></DashboardShell>}
         />
         <Route
           path="billing/:invoiceId"
-          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist"]}><InvoiceDetail /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist", "lab_technician", "pharmacist", "ultrasound_tech", "ultrasound_technician"]}><InvoiceDetail /></RoleGuard></DashboardShell>}
         />
 
         <Route
@@ -391,7 +410,10 @@ export default function DashboardApp() {
           element={<DashboardShell><RoleGuard allow={["admin"]}><BackupPage /></RoleGuard></DashboardShell>}
         />
 
+        <Route path="forgot-password" element={<ForgotPassword />} />
+        <Route path="reset-password" element={<ResetPassword />} />
         <Route index element={<Login />} />
+        <Route path="login" element={<Login />} />
         <Route path="*" element={<DashboardShell><DashboardNotFound /></DashboardShell>} />
         </Routes>
       </Suspense>
