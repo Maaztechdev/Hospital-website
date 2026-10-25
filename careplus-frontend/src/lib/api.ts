@@ -533,6 +533,12 @@ export const api = {
     return apiRequest<ApiInvoice[]>(`/billing/invoices?${params.toString()}`, undefined, true, 0, true)
   },
   listBillingStaff: (department?: ApiInvoiceDepartment) => apiRequest<ApiBillingStaff[]>(`/billing/staff${department ? `?department=${encodeURIComponent(department)}` : ""}`),
+  getBillingSummary: (dateFrom?: string, dateTo?: string) => {
+    const params = new URLSearchParams()
+    if (dateFrom) params.set("dateFrom", dateFrom)
+    if (dateTo) params.set("dateTo", dateTo)
+    return apiRequest<ApiBillingSummary>(`/billing/summary${params.size ? `?${params.toString()}` : ""}`)
+  },
   getInvoice: (id: string) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),
   createInvoice: (payload: ApiCreateInvoiceInput) => apiRequest<ApiInvoice>("/billing/invoices", { method: "POST", body: JSON.stringify(payload) }),
   recordPayment: (id: string, payload: ApiRecordPaymentInput) => apiRequest<ApiInvoice>(`/billing/invoices/${encodeURIComponent(id)}/payments`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload) }),
@@ -1582,6 +1588,20 @@ export interface ApiInvoice {
 export interface ApiBillingStaff {
   id: string
   name: string
+}
+
+export interface ApiBillingSummary {
+  departments: Array<{
+    department: ApiInvoiceDepartment
+    invoiced: number | string
+    collected: number | string
+    refunded: number | string
+    outstanding: number | string
+  }>
+  billedViaIpd: Array<{
+    sourceDepartment: ApiInvoiceDepartment | null
+    amount: number | string
+  }>
 }
 
 export interface ApiCreateInvoiceInput {

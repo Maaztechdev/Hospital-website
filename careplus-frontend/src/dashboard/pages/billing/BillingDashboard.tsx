@@ -1,20 +1,18 @@
 import * as React from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { Receipt, Wallet, AlertCircle, BedDouble, FlaskConical, Pill, Plus } from "lucide-react"
-import { StatCard } from "@/dashboard/components/StatCard"
+import { Download, Plus, Receipt } from "lucide-react"
 import { DataTable } from "@/dashboard/components/DataTable"
 import { StatusBadge, toneFor } from "@/dashboard/components/StatusBadge"
 import { DashboardPageHeader } from "@/dashboard/components/Layout"
 import { FilterBar, FilterSelect } from "@/dashboard/components/Primitives"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { formatCurrency, formatDate, getHospitalDateKey } from "@/dashboard/lib/format"
-import { BarChartWidget } from "@/dashboard/components/charts/Charts"
+import { formatCurrency, formatDate } from "@/dashboard/lib/format"
 import { CreateInvoiceModal } from "@/dashboard/pages/billing/CreateInvoiceModal"
 import { api, toInvoice, type ApiError } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
-import type { ApiInvoiceDepartment } from "@/lib/api"
+import type { ApiBillingStaff, ApiBillingSummary, ApiInvoiceDepartment } from "@/lib/api"
 import { useDashboard } from "@/dashboard/store/DashboardContext"
+import { toCsv } from "@/lib/csv"
 
 function invoiceTotal(items: { qty: number; unitPrice: number; discount: number }[]) {
   return items.reduce((s, li) => s + li.qty * li.unitPrice - li.discount, 0)
@@ -30,8 +28,14 @@ export default function BillingDashboard() {
   const [departmentFilter, setDepartmentFilter] = React.useState("all")
   const [dateFrom, setDateFrom] = React.useState("")
   const [dateTo, setDateTo] = React.useState("")
+  const [createdBy, setCreatedBy] = React.useState("")
   const [createOpen, setCreateOpen] = React.useState(false)
-  const [todayRevenue, setTodayRevenue] = React.useState<Awaited<ReturnType<typeof api.getReportsRevenueSummary>> | null>(null)
+  const [billingSummary, setBillingSummary] = React.useState<ApiBillingSummary | null>(null)
+  const [summaryError, setSummaryError] = React.useState("")
+  const [staff, setStaff] = React.useState<ApiBillingStaff[]>([])
+  const [staffError, setStaffError] = React.useState("")
+  const [exporting, setExporting] = React.useState(false)
+  const [summaryReload, setSummaryReload] = React.useState(0)
   const [invoicePage, setInvoicePage] = React.useState<Awaited<ReturnType<typeof api.listInvoicesPage>> | null>(null)
   const [invoiceLoading, setInvoiceLoading] = React.useState(true)
   const [page, setPage] = React.useState(1)
@@ -40,6 +44,7 @@ export default function BillingDashboard() {
   const totalInvoices = invoicePage?.pagination.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalInvoices / pageSize))
   const isReceptionist = currentUser?.role === "receptionist"
+  const isAllBilling = currentUser?.role === "admin" || currentUser?.role === "billing_manager"
   const availableDepartments: ApiInvoiceDepartment[] = currentUser?.role === "admin" || currentUser?.role === "billing_manager"
     ? ["RECEPTION", "LAB", "PHARMACY", "ULTRASOUND", "IPD"]
     : currentUser?.role === "receptionist"
@@ -61,6 +66,7 @@ export default function BillingDashboard() {
       department: isReceptionist ? "RECEPTION" : departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
+      createdBy: createdBy || undefined,
       page,
       pageSize,
     })
@@ -70,59 +76,134 @@ export default function BillingDashboard() {
       })
       .finally(() => { if (!cancelled) setInvoiceLoading(false) })
     return () => { cancelled = true }
-  }, [page, pageSize, search, statusFilter, departmentFilter, dateFrom, dateTo, toast, isReceptionist])
+  }, [page, pageSize, search, statusFilter, departmentFilter, dateFrom, dateTo, createdBy, toast, isReceptionist])
 
-  const today = getHospitalDateKey()
   React.useEffect(() => {
-    if (isReceptionist) return
+    if (!isAllBilling) return
     let cancelled = false
-    api.getReportsRevenueSummary(today, today)
-      .then((summary) => { if (!cancelled) setTodayRevenue(summary) })
+    setSummaryError("")
+    api.getBillingSummary(dateFrom || undefined, dateTo || undefined)
+      .then((summary) => { if (!cancelled) setBillingSummary(summary) })
       .catch((error: ApiError) => {
-        if (!cancelled) toast({ title: "Unable to load today's billing totals", description: error.message, variant: "error" })
+        if (!cancelled) {
+          setSummaryError(error.message)
+          toast({ title: "Unable to load billing totals", description: error.message, variant: "error" })
+        }
       })
     return () => { cancelled = true }
-  }, [today, toast, isReceptionist])
+  }, [dateFrom, dateTo, summaryReload, toast, isAllBilling])
+
+  React.useEffect(() => {
+    if (!isAllBilling) return
+    let active = true
+    setStaffError("")
+    api.listBillingStaff(departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment)
+      .then((result) => { if (active) setStaff(result) })
+      .catch((error: ApiError) => {
+        if (!active) return
+        setStaffError(error.message)
+        toast({ title: "Unable to load billing staff", description: error.message, variant: "error" })
+      })
+    return () => { active = false }
+  }, [departmentFilter, isAllBilling, toast])
+
+  const exportFilteredInvoices = async () => {
+    setExporting(true)
+    try {
+      const filters = {
+        search: search.trim() || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        department: isReceptionist ? "RECEPTION" as ApiInvoiceDepartment : departmentFilter === "all" ? undefined : departmentFilter as ApiInvoiceDepartment,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        createdBy: createdBy || undefined,
+        page: 1,
+        pageSize: 100,
+      }
+      const firstPage = await api.listInvoicesPage(filters)
+      const allRows = [...firstPage.data]
+      const pageCount = Math.ceil(firstPage.pagination.total / filters.pageSize)
+      for (let exportPage = 2; exportPage <= pageCount; exportPage += 1) {
+        const result = await api.listInvoicesPage({ ...filters, page: exportPage })
+        allRows.push(...result.data)
+      }
+      const csvRows = [
+        ["Invoice", "Department", "Patient", "MR number", "Date", "Status", "Total", "Paid", "Outstanding"],
+        ...allRows.map((invoice) => [
+          invoice.invoiceNumber,
+          invoice.department ?? "RECEPTION",
+          invoice.patient ? `${invoice.patient.firstName} ${invoice.patient.lastName}`.trim() : "",
+          invoice.patient?.mrNumber ?? "",
+          invoice.createdAt,
+          invoice.status,
+          invoice.grandTotal,
+          invoice.paidAmount,
+          invoice.balanceAmount,
+        ]),
+      ]
+      const url = URL.createObjectURL(new Blob(["\uFEFF", toCsv(csvRows)], { type: "text/csv;charset=utf-8" }))
+      const link = document.createElement("a")
+      link.href = url
+      link.download = "all-billing-filtered.csv"
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      toast({ title: "CSV export failed", description: error instanceof Error ? error.message : "Unable to export filtered billing rows.", variant: "error" })
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <DashboardPageHeader title="Billing" action={<>
+      <DashboardPageHeader title={isAllBilling ? "All billing" : "Billing"} action={<>
+        {isAllBilling && <Button size="sm" variant="outline" onClick={() => void exportFilteredInvoices()} disabled={exporting || totalInvoices === 0}><Download className="h-4 w-4" />{exporting ? "Exporting…" : "Export CSV"}</Button>}
         {isReceptionist && <Button size="sm" variant="outline" onClick={() => navigate("/dashboard/billing/collect")}><Receipt className="h-4 w-4" /> Collect payments</Button>}
         <Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> New Invoice</Button>
       </>} />
 
-      {!isReceptionist && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <StatCard label="Today's Collected" value={todayRevenue ? formatCurrency(todayRevenue.totalCollected) : "Loading…"} icon={Wallet} tone="success" />
-        <StatCard label="Today's Invoiced" value={todayRevenue ? formatCurrency(todayRevenue.totalInvoiced) : "Loading…"} icon={Receipt} tone="primary" />
-        <StatCard label="Paid Invoices (All Time)" value={todayRevenue?.allTime.paidInvoices.toString() ?? "Loading…"} icon={Receipt} tone="success" />
-        <StatCard label="Partial Invoices (All Time)" value={todayRevenue?.allTime.partialInvoices.toString() ?? "Loading…"} icon={AlertCircle} tone="warning" />
-        <StatCard label="Unpaid Invoices (All Time)" value={todayRevenue?.allTime.unpaidInvoices.toString() ?? "Loading…"} icon={AlertCircle} tone="critical" />
-        <StatCard label="Ward Charges" value={todayRevenue ? formatCurrency(todayRevenue.allTime.wardCharges) : "Loading…"} icon={BedDouble} tone="primary" />
-        <StatCard label="Lab Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.labRevenue) : "Loading…"} icon={FlaskConical} tone="primary" />
-        <StatCard label="Pharmacy Revenue" value={todayRevenue ? formatCurrency(todayRevenue.allTime.pharmacyRevenue) : "Loading…"} icon={Pill} tone="primary" />
-      </div>}
-
-      {!isReceptionist && <Card>
-        <CardHeader><CardTitle>Monthly Revenue Report</CardTitle></CardHeader>
-        <CardContent>
-          <BarChartWidget data={[
-            { label: "Feb", value: 620000 }, { label: "Mar", value: 705000 }, { label: "Apr", value: 588000 },
-            { label: "May", value: 742000 }, { label: "Jun", value: 810000 }, { label: "Jul", value: 890000 }, { label: "Aug", value: 210000 },
-          ]} />
-        </CardContent>
-      </Card>}
+      {isAllBilling && (
+        <section aria-label="Department totals" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <h2 className="text-base font-semibold text-[var(--cp-ink)]">Department totals</h2>
+            {summaryError && <Button size="sm" variant="outline" onClick={() => setSummaryReload((value) => value + 1)}>Retry totals</Button>}
+          </div>
+          {summaryError && <p role="alert" className="text-sm text-[var(--cp-critical)]">{summaryError}</p>}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            {billingSummary?.departments.map((department) => {
+              const label = department.department === "RECEPTION" ? "Reception" : department.department[0] + department.department.slice(1).toLowerCase()
+              const ipdAmount = billingSummary.billedViaIpd.find((item) => item.sourceDepartment === department.department)?.amount ?? 0
+              return (
+                <div key={department.department} data-testid={`billing-total-${department.department}`} className="rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3">
+                  <h3 className="text-sm font-semibold text-[var(--cp-ink)]">{label}</h3>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                    <dt className="text-[var(--cp-ink-soft)]">Invoiced</dt><dd className="text-right cp-tabular">{formatCurrency(Number(department.invoiced))}</dd>
+                    <dt className="text-[var(--cp-ink-soft)]">Collected</dt><dd className="text-right cp-tabular">{formatCurrency(Number(department.collected))}</dd>
+                    <dt className="text-[var(--cp-ink-soft)]">Refunded</dt><dd className="text-right cp-tabular">{formatCurrency(Number(department.refunded))}</dd>
+                    <dt className="text-[var(--cp-ink-soft)]">Outstanding</dt><dd className="text-right cp-tabular">{formatCurrency(Number(department.outstanding))}</dd>
+                    <dt className="text-[var(--cp-ink-soft)]">Billed via IPD</dt><dd className="text-right cp-tabular">{formatCurrency(Number(ipdAmount))}</dd>
+                  </dl>
+                </div>
+              )
+            })}
+            {!billingSummary && !summaryError && <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading department totals…</p>}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col gap-3">
         <FilterBar search={search} onSearchChange={(value) => { setSearch(value); setPage(1) }} searchPlaceholder="Search invoice, patient, or MR number…">
-          <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "REFUNDED", label: "Refunded" }, { value: "PARTIALLY_REFUNDED", label: "Partially refunded" }, { value: "VOID", label: "Void" }]} />
-          {!isReceptionist && <FilterSelect label="Department" value={departmentFilter} onChange={(value) => { setDepartmentFilter(value); setPage(1) }} options={[
+          <FilterSelect label="Status" value={statusFilter} onChange={(value) => { setStatusFilter(value); setPage(1) }} options={[{ value: "all", label: "All statuses" }, { value: "PAID", label: "Paid" }, { value: "PARTIAL", label: "Partial" }, { value: "UNPAID", label: "Unpaid" }, { value: "OUTSTANDING", label: "Unpaid or partial" }, { value: "REFUNDED", label: "Refunded" }, { value: "PARTIALLY_REFUNDED", label: "Partially refunded" }, { value: "VOID", label: "Void" }]} />
+          {!isReceptionist && <FilterSelect label="Department" value={departmentFilter} onChange={(value) => { setDepartmentFilter(value); setCreatedBy(""); setPage(1) }} options={[
             { value: "all", label: "All departments" },
             ...availableDepartments.map((department) => ({
               value: department,
               label: department === "RECEPTION" ? "Reception" : department === "IPD" ? "IPD" : department[0] + department.slice(1).toLowerCase(),
             })),
           ]} />}
+          {isAllBilling && <FilterSelect label="Staff" value={createdBy} onChange={(value) => { setCreatedBy(value); setPage(1) }} options={[{ value: "", label: "All staff" }, ...staff.map((user) => ({ value: user.id, label: user.name }))]} />}
         </FilterBar>
+        {staffError && <p role="alert" className="text-sm text-[var(--cp-critical)]">Staff filter unavailable: {staffError}</p>}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs text-[var(--cp-ink-soft)]">
             Date from
