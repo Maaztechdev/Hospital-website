@@ -112,7 +112,6 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 
 ## Prompt 5 — Phase 4A IPD billing backend
 
-- Status: IN PROGRESS
 - Date: 2026-10-25
 - Inspection/ledger decision (recorded before implementation): `PatientLedgerEntry` currently records admission advance deposits only; it has no charge-line, refund, or category model. The IPD invoice and its `InvoiceItem`/`Payment` rows will be the sole ledger for new admission charges, deposits, collections, and refunds. Keep `PatientLedgerEntry` for historical compatibility and link new deposit mirror entries to their authoritative IPD invoice/payment rows rather than introducing a second charge ledger. Do not backfill legacy admissions without a uniquely attributable invoice/entry relationship.
 - Existing rate data: both `Ward.dailyRate` and `Bed.dailyRate` already exist, and `Admission.dailyRate` snapshots its starting rate. Bed transfers are timestamped in `BedTransfer`; daily rent will snapshot the selected bed and its active rate per billed day so historical lines do not change after bed/ward pricing edits.
@@ -125,4 +124,4 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Focused verification: IPD/date tests and affected compatibility tests passed (4 suites, 22 tests). Focused route/service RBAC passed (2 suites, 182 tests).
 - Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 existing warnings); full backend Jest on `careplus_test` PASS — 62/62 suites, 444/444 tests, 0 snapshots.
 - Prisma schema validation and client generation passed after the schema update. Migration application was verified against `careplus_test`.
-- Commit hash: pending; to be recorded in the follow-up progress commit.
+- Commit hash: `e253101d86702fe93c077a86ddab4822e3dd33ac` (`feat(billing): implement IPD billing backend`).
