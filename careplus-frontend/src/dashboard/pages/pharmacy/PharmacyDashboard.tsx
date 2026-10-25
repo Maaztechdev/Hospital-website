@@ -14,6 +14,7 @@ import { formatCurrency, formatDate, formatDateTime } from "@/dashboard/lib/form
 import { api, type ApiMedicine, type ApiMedicineBatch, type ApiMedicineCategory, type ApiCreateMedicineInput, type ApiPharmacyOverview, type ApiPharmacySale, type ApiPharmacySettings, type ApiPrescription, type ApiStockMovement } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
 import { useDashboard } from "@/dashboard/store/DashboardContext"
+import WardMedicineIssuePanel from "@/dashboard/pages/pharmacy/WardMedicineIssuePanel"
 import { InvoicePrintDocument, PrescriptionPrintDocument, type PrintLayout } from "./PharmacyPrintDocuments"
 
 type PharmacyMedicine = ApiMedicine & { currentStock: number; availableStock: number; reorderLevel: number; sellingPrice: number; status: "In Stock" | "Low Stock" | "Out of Stock" | "Near Expiry" | "Expired"; batchNumber: string; expiryDate: string }
@@ -488,6 +489,7 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
         <h2 className="mb-3 text-base font-semibold">Quick Actions</h2>
         <div className="flex flex-wrap gap-2">
           {(currentUser?.role === "admin" || currentUser?.role === "pharmacist") && <Button onClick={() => navigate("/dashboard/pharmacy/billing")}><ShoppingCart className="h-4 w-4" /> New Sale</Button>}
+  const [tab, setTab] = React.useState("Inventory")
           <Button variant="outline" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add Medicine</Button>
           <Button variant="outline" onClick={() => navigate("/dashboard/pharmacy/reports")}><BarChart3 className="h-4 w-4" /> Reports</Button>
           <Button variant="outline" onClick={() => navigate("/dashboard/pharmacy/khata")}><Receipt className="h-4 w-4" /> Khata</Button>
@@ -505,7 +507,9 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
         </section>
       </div>
 
-      <Tabs tabs={["Inventory", "Prescriptions", "Movement History"]} active={tab} onChange={setTab} />
+      <Tabs tabs={["Inventory", "Prescriptions", "Movement History", "Issue to ward"]} active={tab} onChange={setTab} />
+
+      {tab === "Issue to ward" && <WardMedicineIssuePanel />}
 
       {tab === "Inventory" && (
         <>

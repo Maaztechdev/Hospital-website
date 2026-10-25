@@ -12,6 +12,8 @@ import {
   createWardMedicineOrder,
   ipdBillingService,
   issueWardMedicineOrder,
+  listActiveWardAdmissions,
+  listWardMedicineOrders,
   recordIpdRefund,
   returnWardMedicine,
 } from "@modules/ipd/ipdBilling.service";
@@ -91,6 +93,10 @@ export const wardsController = {
   printDischarge: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
     sendSuccess(res, 200, { data: await wardsService.getDischargePrintData(req.user, req.params.id) });
+  }),
+  printAdmissionSlip: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, 200, { data: await wardsService.getAdmissionSlip(req.user, req.params.id) });
   }),
   admit: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
@@ -207,6 +213,10 @@ const ipdInvoiceListQuerySchema = z.object({
 });
 
 router.get("/service-charges", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), wardsController.serviceCatalog);
+router.get("/medicine-orders/admissions", requireRole(["ADMIN", "PHARMACIST"]), asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw new UnauthorizedError();
+  sendSuccess(res, 200, { data: await listActiveWardAdmissions(req.user) });
+}));
 router.post("/service-charges", requireRole(["ADMIN"]), validate({ body: serviceCatalogSchema }), wardsController.createServiceCatalogEntry);
 router.get("/ipd/invoices", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]), validate({ query: ipdInvoiceListQuerySchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
@@ -235,6 +245,7 @@ router.patch("/beds/:id/status", requireRole(["ADMIN", "NURSE"]), validate({ par
 
 router.get("/admissions", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ query: listAdmissionsQuerySchema }), wardsController.listAdmissions);
 router.get("/admissions/:id/print", requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ params: idParamSchema }), wardsController.printDischarge);
+router.get("/admissions/:id/slip", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ params: idParamSchema }), wardsController.printAdmissionSlip);
 router.get("/admissions/:id", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ params: idParamSchema }), wardsController.getAdmission);
 router.post("/admissions", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), ignoreDoctorAdmissionFinancialFields, validate({ body: admitPatientSchema }), wardsController.admit);
 router.post(
@@ -244,6 +255,10 @@ router.post(
   wardsController.recordAdmissionDeposit
 );
 router.get("/admissions/:id/running-bill", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ params: idParamSchema }), wardsController.runningBill);
+router.get("/admissions/:id/medicine-orders", requireRole(["ADMIN", "PHARMACIST"]), validate({ params: idParamSchema }), asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw new UnauthorizedError();
+  sendSuccess(res, 200, { data: await listWardMedicineOrders(req.user, req.params.id) });
+}));
 router.post("/admissions/:id/service-lines", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "NURSE"]), validate({ params: idParamSchema, body: serviceLineSchema }), wardsController.addServiceLine);
 router.post("/admissions/:id/invoice-items/:itemId/reversals", requireRole(["ADMIN", "BILLING_MANAGER"]), validate({ params: idParamSchema.extend({ itemId: uuidSchema }), body: z.object({ reason: z.string().trim().min(1).max(500) }) }), wardsController.reverseServiceLine);
 router.post("/admissions/:id/medicine-orders", requireRole(["DOCTOR", "NURSE"]), validate({ params: idParamSchema, body: wardMedicineOrderSchema }), wardsController.createWardMedicineOrder);

@@ -15,6 +15,7 @@ import { displayPakistaniPhone, formatBloodGroup, formatCurrency, formatDate, fo
 import { NotPermitted } from "@/dashboard/components/Layout"
 import { AdmitPatientModal } from "@/dashboard/pages/ward/AdmitPatientModal"
 import { AddAdmissionDepositModal } from "@/dashboard/components/ward/AddAdmissionDepositModal"
+import { IpdRunningBill } from "@/dashboard/pages/ward/IpdRunningBill"
 import { OT_STATUS_META } from "@/dashboard/pages/ot/otStatusMeta"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -124,8 +125,8 @@ export default function PatientProfile() {
   const patientAdmissions = profileData?.admissions ?? []
   const patientSurgeries = profileData?.surgeries ?? []
   const totalBilled = patientInvoices.reduce((sum, invoice) => sum + Number(invoice.grandTotal), 0)
-  const invoicePayments = patientInvoices.reduce((sum, invoice) => sum + invoice.payments.reduce((paid, payment) => paid + Number(payment.amount), 0), 0)
-  const advanceDeposits = (profileData?.ledgerEntries ?? []).reduce((sum, entry) => sum + Number(entry.amount), 0)
+  const invoicePayments = patientInvoices.reduce((sum, invoice) => sum + invoice.payments.reduce((paid, payment) => paid + (payment.type === "REFUND" ? -1 : 1) * Number(payment.amount), 0), 0)
+  const advanceDeposits = (profileData?.ledgerEntries ?? []).reduce((sum, entry) => sum + (entry.paymentId ? 0 : Number(entry.amount)), 0)
   const totalPaid = invoicePayments + advanceDeposits
   const balance = totalBilled - totalPaid
   const activeAdmission = profileData?.activeAdmission ?? null
@@ -377,6 +378,8 @@ export default function PatientProfile() {
         )}
 
         {tab === "Billing" && (
+          <div className="flex flex-col gap-3">
+          {activeAdmission && !isLabTechnician && <IpdRunningBill admissionId={activeAdmission.id} />}
           <Card><CardContent className="p-5">
             {patientInvoices.length === 0 && profileData.ledgerEntries.length === 0 ? <p className="text-sm text-[var(--cp-ink-soft)]">No billing or payment records for this patient yet.</p> : (
               <ul className="flex flex-col gap-2">
@@ -385,7 +388,7 @@ export default function PatientProfile() {
                   <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cp-border)] p-3 cursor-pointer hover:bg-[var(--cp-bg)]" onClick={() => navigate(`/dashboard/billing/${inv.id}`)}>
                     <div>
                       <p className="cp-tabular text-sm font-semibold text-[var(--cp-ink)]">{inv.invoiceNumber ?? "Invoice"}</p>
-                      <p className="text-xs text-[var(--cp-ink-soft)]">{formatDate(inv.createdAt)} · Paid {formatCurrency(inv.payments.reduce((sum, payment) => sum + Number(payment.amount), 0))} · Balance {formatCurrency(Number(inv.balanceAmount))}</p>
+                      <p className="text-xs text-[var(--cp-ink-soft)]">{formatDate(inv.createdAt)} · Paid {formatCurrency(inv.payments.reduce((sum, payment) => sum + (payment.type === "REFUND" ? -1 : 1) * Number(payment.amount), 0))} · Balance {formatCurrency(Number(inv.balanceAmount))}</p>
                     </div>
                     <StatusBadge status={inv.status} />
                   </li>
@@ -393,6 +396,7 @@ export default function PatientProfile() {
               </ul>
             )}
           </CardContent></Card>
+          </div>
         )}
 
         {tab === "Admissions" && (
@@ -417,6 +421,9 @@ export default function PatientProfile() {
                     <span>Outstanding: <span className={cn("cp-tabular font-semibold", Number(a.outstandingBalance ?? 0) === 0 ? "text-[var(--cp-success)]" : "text-[var(--cp-warning)]")}>{formatCurrency(Number(a.outstandingBalance ?? 0))}</span></span>
                   </div>}
                   {a.depositStatus === "PENDING" && canTakePayments && <Button size="sm" variant="outline" className="self-start" onClick={() => setDepositAdmission({ id: a.id, patientName: patient.name })}>Add deposit</Button>}
+                  {!isLabTechnician && ["admin", "billing_manager", "receptionist", "doctor", "nurse"].includes(currentUser?.role ?? "") && (
+                    <IpdRunningBill admissionId={a.id} final={a.status === "DISCHARGED"} />
+                  )}
                 </CardContent></Card>
               ))
             )}

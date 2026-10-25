@@ -25,7 +25,7 @@ export default function BillingDashboard() {
   const [params] = useSearchParams()
   const [search, setSearch] = React.useState("")
   const [statusFilter, setStatusFilter] = React.useState("all")
-  const [departmentFilter, setDepartmentFilter] = React.useState("all")
+  const [departmentFilter, setDepartmentFilter] = React.useState(() => params.get("department") ?? "all")
   const [dateFrom, setDateFrom] = React.useState("")
   const [dateTo, setDateTo] = React.useState("")
   const [createdBy, setCreatedBy] = React.useState("")

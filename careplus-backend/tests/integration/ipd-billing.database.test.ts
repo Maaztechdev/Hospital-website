@@ -9,6 +9,7 @@ import {
   ensureBedRentLines,
   ipdBillingService,
   issueWardMedicineOrder,
+  listWardMedicineOrders,
   recordIpdRefund,
   returnWardMedicine,
 } from "@modules/ipd/ipdBilling.service";
@@ -239,6 +240,7 @@ describe("Integration: IPD billing", () => {
     const medicine = await prisma.medicine.create({
       data: { name: `IPD medicine ${crypto.randomUUID()}`, isActive: true },
     });
+
     medicineId = medicine.id;
     const batch = await prisma.medicineBatch.create({
       data: {
@@ -270,6 +272,46 @@ describe("Integration: IPD billing", () => {
     expect(credit.reversalReason).toBe("Unused ward dose");
     expect(credit.subtotal.toNumber()).toBe(-50);
     expect((await prisma.medicineBatch.findUniqueOrThrow({ where: { id: batch.id } })).stockQuantity).toBe(5);
+  });
+
+  it("lists Pharmacy ward orders with the FEFO batches actually issued", async () => {
+    const medicine = await prisma.medicine.create({
+      data: { name: `IPD queue medicine ${crypto.randomUUID()}`, isActive: true },
+    });
+    const batch = await prisma.medicineBatch.create({
+      data: {
+        medicineId: medicine.id,
+        batchNumber: `IPD-Q-${crypto.randomUUID().slice(0, 8)}`,
+        expiryDate: new Date("2030-12-31T00:00:00.000Z"),
+        purchasePrice: 2,
+        sellingPrice: 5,
+        stockQuantity: 5,
+        reorderLevel: 0,
+      },
+    });
+    const doctor = await prisma.doctor.findUniqueOrThrow({ where: { id: doctorId }, include: { user: true } });
+    const doctorActor = { sub: doctor.userId, role: "DOCTOR" as Role, email: doctor.user.email };
+    const pharmacistActor = { ...actor, role: "PHARMACIST" as Role };
+    const order = await createWardMedicineOrder(doctorActor, admissionId, {
+      orderNote: "Queue order",
+      items: [{ medicineId: medicine.id, quantity: 2 }],
+    });
+    const pending = await listWardMedicineOrders(pharmacistActor, admissionId);
+    expect(pending).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: order.id,
+        issuedAt: null,
+        items: [expect.objectContaining({ medicine: expect.objectContaining({ id: medicine.id, name: medicine.name }), issuedQuantity: 0 })],
+      }),
+    ]));
+
+    await issueWardMedicineOrder(pharmacistActor, admissionId, order.id);
+    const issued = await listWardMedicineOrders(pharmacistActor, admissionId);
+    const queuedOrder = issued.find((item) => item.id === order.id);
+    expect(queuedOrder?.issuedAt).toBeTruthy();
+    expect(queuedOrder?.items[0].fefoBatches).toEqual([
+      expect.objectContaining({ batchNumber: batch.batchNumber, quantity: 2 }),
+    ]);
   });
 
   it("enforces IPD operation permissions at the service layer", async () => {
@@ -362,6 +404,7 @@ describe("Integration: IPD billing", () => {
         })).rejects.toMatchObject({ statusCode: 403 });
       }
       if (pharmacyAllowed.has(role)) {
+        await expect(listWardMedicineOrders(roleActor, admissionId)).resolves.toEqual(expect.any(Array));
         await expect(issueWardMedicineOrder(roleActor, admissionId, returnedOrder.id))
           .rejects.toMatchObject({ statusCode: 404 });
         await expect(returnWardMedicine(roleActor, admissionId, returnedOrder.items[0].id, {
@@ -369,6 +412,8 @@ describe("Integration: IPD billing", () => {
           reason: "RBAC matrix",
         })).rejects.toMatchObject({ statusCode: 400 });
       } else {
+        await expect(listWardMedicineOrders(roleActor, admissionId))
+          .rejects.toMatchObject({ statusCode: 403 });
         await expect(issueWardMedicineOrder(roleActor, admissionId, returnedOrder.id))
           .rejects.toMatchObject({ statusCode: 403 });
         await expect(returnWardMedicine(roleActor, admissionId, returnedOrder.items[0].id, {

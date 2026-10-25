@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Route, Routes, useParams } from "react-router-dom"
+import { Route, Routes, useParams, useSearchParams } from "react-router-dom"
 import { api, loadAuthenticatedImage, type ApiHospitalProfile, type ApiUser } from "@/lib/api"
 import { DEFAULT_HOSPITAL_PROFILE } from "@/lib/hospitalProfile"
 
@@ -293,6 +293,89 @@ function PrescriptionPrintPage() {
   const staffProfile = data?.prescription.doctor.user.staffProfile
   const images = usePrintImages(data ? [data.hospital.logoUrl, staffProfile?.signatureUrl, staffProfile?.stampUrl] : null)
   usePrintAfterReady(Boolean(data && images))
+function IpdBillPrintPage() {
+  const { admissionId = "" } = useParams()
+  const [searchParams] = useSearchParams()
+  const final = searchParams.get("final") === "true"
+  const load = React.useCallback(async () => {
+    const [admission, bill, printedBy, hospital] = await Promise.all([
+      api.getAdmission(admissionId),
+      api.getIpdRunningBill(admissionId),
+      api.me(),
+      api.getHospitalProfile(),
+    ])
+    return { admission, bill, printedBy, hospital: hospital ?? DEFAULT_HOSPITAL_PROFILE }
+  }, [admissionId])
+  const { data, error } = useDocumentData(load)
+  const images = usePrintImages(data ? [data.hospital.logoUrl] : null)
+  usePrintAfterReady(Boolean(data && images))
+  if (error || !data || !images) return <Loading error={error} />
+
+  const { admission, bill } = data
+  const patientName = `${admission.patient.firstName} ${admission.patient.lastName}`.trim()
+  const categories = [
+    ["Bed", bill.categories.bed],
+    ["Medicines", bill.categories.medicines],
+    ["Services", bill.categories.services],
+    ["Tests", bill.categories.tests],
+  ] as const
+  const money = (value: number | string) => Number(value ?? 0).toLocaleString("en-PK", { style: "currency", currency: data.hospital.currency || "PKR" })
+
+  return (
+    <DocumentLayout title={final ? "Final IPD Bill" : "Interim IPD Running Bill"} hospital={data.hospital} logo={images[0]} printedBy={data.printedBy} patientName={patientName} mrNumber={admission.patient.mrNumber}>
+      <PrintSection title="Admission details">
+        <PrintRows rows={[
+          ["Admission date", printDate(admission.admissionDate)],
+          ["Discharge date", printDate(admission.dischargeDate)],
+          ["Ward / room / bed", `${admission.bed.room.ward.wardName} · ${admission.bed.room.roomNumber} · ${admission.bed.bedNumber}`],
+          ["Invoice", bill.invoice.invoiceNumber],
+          ["Status", bill.invoice.status],
+        ]} />
+      </PrintSection>
+      {categories.map(([category, items]) => (
+        <PrintSection key={category} title={category}>
+          {items.length === 0 ? <p>No {category.toLowerCase()} charges.</p> : (
+            <table className="careplus-print-table"><thead><tr><th>Description</th><th>Date</th><th>Qty</th><th className="number">Amount</th></tr></thead>
+              <tbody>{items.map((item) => <tr key={item.id}>
+                <td>{item.description}{item.reversalReason ? ` · ${item.reversalReason}` : ""}</td>
+                <td>{printDate(item.serviceDate ?? item.createdAt)}</td>
+                <td>{item.quantity}</td>
+                <td className="number">{money(item.subtotal ?? Number(item.unitPrice) * item.quantity)}</td>
+              </tr>)}</tbody>
+            </table>
+          )}
+        </PrintSection>
+      ))}
+      <PrintSection title="Payments and refunds">
+        {bill.invoice.payments.length === 0 ? <p>No payments recorded.</p> : (
+          <table className="careplus-print-table"><thead><tr><th>Type</th><th>Date</th><th>Method</th><th>Reference / reason</th><th className="number">Amount</th></tr></thead>
+            <tbody>{bill.invoice.payments.map((payment) => <tr key={payment.id}>
+              <td>{payment.type === "REFUND" ? "Refund" : payment.purpose === "DEPOSIT" ? "Deposit" : "Payment"}</td>
+              <td>{printDate(payment.paymentDate ?? payment.createdAt)}</td>
+              <td>{payment.paymentMethod.replaceAll("_", " ")}</td>
+              <td>{[payment.referenceNumber, payment.reason, payment.notes].filter(Boolean).join(" · ") || "—"}</td>
+              <td className="number">{payment.type === "REFUND" ? "−" : ""}{money(payment.amount)}</td>
+            </tr>)}</tbody>
+          </table>
+        )}
+      </PrintSection>
+      <PrintSection title="Bill totals">
+        <PrintRows rows={[
+          ["Total charged", money(bill.totals.charged)],
+          ["Net paid", money(bill.totals.paid)],
+          ["Balance", money(bill.totals.balance)],
+        ]} />
+      </PrintSection>
+      <div className="careplus-print-signatures">
+        <div className="careplus-print-signature"><div className="careplus-signature-line" /><span>Prepared by</span></div>
+        <div className="careplus-print-signature"><div className="careplus-signature-line" /><span>Patient / attendant signature</span></div>
+        <div className="careplus-print-signature"><div className="careplus-signature-line" /><span>Authorized signature</span></div>
+      </div>
+      <button className="no-print" data-testid="print-data-ready" hidden />
+    </DocumentLayout>
+  )
+}
+
   if (error || !data || !images) return <Loading error={error} />
   const { prescription: consultation, printedBy } = data
   const patientName = `${consultation.patient.firstName} ${consultation.patient.lastName}`.trim()
@@ -346,3 +429,4 @@ export default function PrintDocuments() {
     <Route path="*" element={<Loading error="Print document not found." />} />
   </Routes>
 }
+    <Route path="ipd-bill/:admissionId" element={<IpdBillPrintPage />} />

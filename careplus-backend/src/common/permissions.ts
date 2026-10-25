@@ -5,7 +5,7 @@ export type PermissionModule = "patients" | "appointments" | "ward" | "pharmacy"
 
 export const permissions: Record<PermissionModule, Record<PermissionAction, Role[]>> = {
   patients: {
-    view: ["ADMIN", "RECEPTIONIST", "DOCTOR", "LAB_TECHNICIAN", "PHARMACIST", "NURSE", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"],
+    view: ["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "DOCTOR", "LAB_TECHNICIAN", "PHARMACIST", "NURSE", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"],
     create: ["ADMIN", "RECEPTIONIST"], edit: ["ADMIN", "RECEPTIONIST"], delete: ["ADMIN"], export: ["ADMIN", "RECEPTIONIST"],
   },
   appointments: {

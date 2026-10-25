@@ -248,11 +248,11 @@ export default function DashboardApp() {
 
         <Route
           path="patients"
-          element={<DashboardShell><RoleGuard allow={["admin", "receptionist", "doctor", "lab_technician", "pharmacist", "nurse", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><PatientList /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist", "doctor", "lab_technician", "pharmacist", "nurse", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><PatientList /></RoleGuard></DashboardShell>}
         />
         <Route
           path="patients/:mrNumber"
-          element={<DashboardShell><RoleGuard allow={["admin", "receptionist", "doctor", "lab_technician", "pharmacist", "nurse", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><PatientProfile /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist", "doctor", "lab_technician", "pharmacist", "nurse", "ultrasound_tech", "ultrasound_technician", "radiologist"]}><PatientProfile /></RoleGuard></DashboardShell>}
         />
 
         <Route

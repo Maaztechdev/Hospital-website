@@ -2,7 +2,7 @@ import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import {
   Users, CalendarCheck, Clock, BedDouble, DollarSign, Wallet, FlaskConical, Receipt,
-  Syringe, PackageX, Hourglass,
+  Syringe, PackageX, Hourglass, RotateCcw,
 } from "lucide-react"
 import { StatCard } from "@/dashboard/components/StatCard"
 import { DataTable } from "@/dashboard/components/DataTable"
@@ -12,7 +12,7 @@ import { useDashboard } from "@/dashboard/store/useDashboard"
 import { formatCurrency, formatDate, getHospitalDateKey } from "@/dashboard/lib/format"
 import { LineChartWidget, BarChartWidget, DonutChartWidget } from "@/dashboard/components/charts/Charts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { api, type ApiError } from "@/lib/api"
+import { api, type ApiBillingSummary, type ApiError } from "@/lib/api"
 
 export default function AdminDashboard() {
   const { patients, appointments, labOrders, medicines, invoices } = useDashboard()
@@ -32,6 +32,8 @@ export default function AdminDashboard() {
   const [departmentDistribution, setDepartmentDistribution] = React.useState<Array<{ label: string; value: number }>>([])
   const [surgeries, setSurgeries] = React.useState<Array<{ id: string; patient: string; procedure: string; surgeon: string; time: string }>>([])
   const [summaryError, setSummaryError] = React.useState<string | null>(null)
+  const [ipdSummary, setIpdSummary] = React.useState<ApiBillingSummary | null>(null)
+  const [ipdSummaryError, setIpdSummaryError] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     let cancelled = false
@@ -78,6 +80,17 @@ export default function AdminDashboard() {
     return () => { cancelled = true }
   }, [])
 
+  React.useEffect(() => {
+    let cancelled = false
+    const date = getHospitalDateKey()
+    api.getBillingSummary(date, date)
+      .then((summary) => { if (!cancelled) setIpdSummary(summary) })
+      .catch((error: ApiError) => {
+        if (!cancelled) setIpdSummaryError(error.message || "Unable to load IPD billing totals")
+      })
+    return () => { cancelled = true }
+  }, [])
+
   const today = getHospitalDateKey()
   const todaysAppointments = appointments.filter((a) => a.date === today)
   const pendingApprovals = appointments.filter((a) => a.status === "Pending Approval")
@@ -111,6 +124,27 @@ export default function AdminDashboard() {
         <StatCard label="Pending Lab Tests" value={pendingLab.toString()} icon={FlaskConical} tone="warning" onClick={() => navigate("/dashboard/lab")} />
         <StatCard label="Today's OT Surgeries" value={otSurgeries.toString()} icon={Syringe} tone="primary" />
       </div>
+      {(() => {
+        const ipd = ipdSummary?.departments.find((entry) => entry.department === "IPD")
+        const ipdValues = [
+          { label: "IPD Invoiced", value: ipd?.invoiced, icon: Receipt, tone: "primary" as const },
+          { label: "IPD Collected", value: ipd?.collected, icon: Wallet, tone: "success" as const },
+          { label: "IPD Refunded", value: ipd?.refunded, icon: RotateCcw, tone: "warning" as const },
+          { label: "IPD Outstanding", value: ipd?.outstanding, icon: Hourglass, tone: "warning" as const },
+        ]
+        return (
+          <section aria-label="IPD billing totals">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--cp-ink)]">IPD billing · today</h2>
+              <button type="button" className="text-xs font-semibold text-[var(--cp-primary)] hover:underline" onClick={() => navigate("/dashboard/billing?department=IPD")}>Open IPD billing</button>
+            </div>
+            {ipdSummaryError ? <p role="alert" className="mb-2 text-xs text-[var(--cp-critical)]">{ipdSummaryError}</p> : null}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {ipdValues.map((item) => <StatCard key={item.label} label={item.label} value={ipdSummary ? formatCurrency(Number(item.value ?? 0)) : "—"} icon={item.icon} tone={item.tone} />)}
+            </div>
+          </section>
+        )
+      })()}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>

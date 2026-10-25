@@ -704,6 +704,67 @@ export async function createWardMedicineOrder(
   });
 }
 
+export async function listWardMedicineOrders(actor: AccessTokenPayload, admissionId: string) {
+  if (actor.role !== "ADMIN" && actor.role !== "PHARMACIST") {
+    throw new ForbiddenError("Only Pharmacy staff or Admin may view ward medicine orders.");
+  }
+  const admission = await prisma.admission.findUnique({ where: { id: admissionId }, select: { id: true } });
+  if (!admission) throw new NotFoundError("Admission not found.");
+  const orders = await prisma.wardMedicineOrder.findMany({
+    where: { admissionId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      items: {
+        include: {
+          medicine: { select: { id: true, name: true, strength: true, form: true } },
+        },
+      },
+    },
+  });
+  const itemIds = orders.flatMap((order) => order.items.map((item) => item.id));
+  const movements = itemIds.length
+    ? await prisma.stockMovement.findMany({
+      where: { referenceType: "ipd_ward_issue", referenceId: { in: itemIds }, movementType: "OUT" },
+      include: { batch: { select: { batchNumber: true, expiryDate: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    })
+    : [];
+  const movementsByItem = new Map<string, typeof movements>();
+  for (const movement of movements) {
+    if (!movement.referenceId) continue;
+    const current = movementsByItem.get(movement.referenceId) ?? [];
+    current.push(movement);
+    movementsByItem.set(movement.referenceId, current);
+  }
+  return orders.map((order) => ({
+    ...order,
+    items: order.items.map((item) => ({
+      ...item,
+      fefoBatches: (movementsByItem.get(item.id) ?? []).map((movement) => ({
+        batchNumber: movement.batch.batchNumber,
+        expiryDate: movement.batch.expiryDate,
+        quantity: movement.quantity,
+      })),
+    })),
+  }));
+}
+
+export async function listActiveWardAdmissions(actor: AccessTokenPayload) {
+  if (actor.role !== "ADMIN" && actor.role !== "PHARMACIST") {
+    throw new ForbiddenError("Only Pharmacy staff or Admin may select a ward admission.");
+  }
+  return prisma.admission.findMany({
+    where: { status: "ACTIVE", invoices: { some: { department: "IPD" } } },
+    orderBy: { admissionDate: "desc" },
+    select: {
+      id: true,
+      admissionDate: true,
+      patient: { select: { id: true, mrNumber: true, firstName: true, lastName: true } },
+      bed: { select: { bedNumber: true, room: { select: { roomNumber: true, ward: { select: { wardName: true } } } } } },
+    },
+  });
+}
+
 export async function recordIpdRefund(
   actor: AccessTokenPayload,
   admissionId: string,

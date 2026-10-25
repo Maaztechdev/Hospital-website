@@ -345,6 +345,18 @@ export const api = {
   admitPatient: (payload: ApiAdmitPatientInput) => apiRequest<ApiAdmission>("/wards/admissions", { method: "POST", body: JSON.stringify(payload) }),
   transferAdmission: (id: string, payload: ApiTransferInput) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(id)}/transfer`, { method: "POST", body: JSON.stringify(payload) }),
   dischargeAdmission: (id: string, payload: ApiDischargeInput) => apiRequest<ApiAdmission>(`/wards/admissions/${encodeURIComponent(id)}/discharge`, { method: "POST", body: JSON.stringify(payload) }),
+  getIpdRunningBill: (id: string) => apiRequest<ApiIpdRunningBill>(`/wards/admissions/${encodeURIComponent(id)}/running-bill`),
+  listIpdServiceCharges: () => apiRequest<ApiIpdServiceCharge[]>("/wards/service-charges"),
+  addIpdServiceLine: (admissionId: string, payload: { serviceChargeId: string; amount?: number; quantity?: number }) => apiRequest<ApiInvoiceItem>(`/wards/admissions/${encodeURIComponent(admissionId)}/service-lines`, { method: "POST", body: JSON.stringify(payload) }),
+  reverseIpdInvoiceItem: (admissionId: string, itemId: string, reason: string) => apiRequest<ApiInvoiceItem>(`/wards/admissions/${encodeURIComponent(admissionId)}/invoice-items/${encodeURIComponent(itemId)}/reversals`, { method: "POST", body: JSON.stringify({ reason }) }),
+  recordIpdPayment: (admissionId: string, payload: { amount: number; paymentMethod: ApiPayment["paymentMethod"]; purpose: "DEPOSIT" | "PAYMENT"; notes?: string; referenceNumber?: string }) => apiRequest<ApiPayment>(`/wards/admissions/${encodeURIComponent(admissionId)}/payments`, { method: "POST", body: JSON.stringify(payload) }),
+  refundIpdPayment: (admissionId: string, payload: { amount: number; paymentMethod: ApiPayment["paymentMethod"]; reason: string }) => apiRequest<ApiPayment>(`/wards/admissions/${encodeURIComponent(admissionId)}/refunds`, { method: "POST", body: JSON.stringify(payload) }),
+  settleIpdInvoice: (admissionId: string, payload: { paymentMethod: ApiPayment["paymentMethod"]; refundReason?: string }) => apiRequest<{ invoiceId: string; settled: boolean; payment: ApiPayment | null; refund: ApiPayment | null }>(`/wards/admissions/${encodeURIComponent(admissionId)}/settle`, { method: "POST", body: JSON.stringify(payload) }),
+  listWardAdmissions: () => apiRequest<ApiIpdWardAdmission[]>("/wards/medicine-orders/admissions"),
+  listWardMedicineOrders: (admissionId: string) => apiRequest<ApiWardMedicineOrder[]>(`/wards/admissions/${encodeURIComponent(admissionId)}/medicine-orders`),
+  createWardMedicineOrder: (admissionId: string, payload: { orderNote: string; items: Array<{ medicineId: string; quantity: number }> }) => apiRequest<ApiWardMedicineOrder>(`/wards/admissions/${encodeURIComponent(admissionId)}/medicine-orders`, { method: "POST", body: JSON.stringify(payload) }),
+  issueWardMedicineOrder: (admissionId: string, orderId: string) => apiRequest<{ orderId: string; invoiceId: string; issuedLines: Array<{ orderItemId: string; invoiceItemId: string }> }>(`/wards/admissions/${encodeURIComponent(admissionId)}/medicine-orders/${encodeURIComponent(orderId)}/issue`, { method: "POST" }),
+  returnWardMedicine: (admissionId: string, orderItemId: string, payload: { quantity: number; reason: string }) => apiRequest<ApiInvoiceItem>(`/wards/admissions/${encodeURIComponent(admissionId)}/medicine-order-items/${encodeURIComponent(orderItemId)}/returns`, { method: "POST", body: JSON.stringify(payload) }),
   listWardRounds: (admissionId: string) => apiRequest<ApiWardRound[]>(`/wards/admissions/${encodeURIComponent(admissionId)}/rounds`),
   createWardRound: (admissionId: string, payload: ApiCreateWardRoundInput) => apiRequest<ApiWardRound>(`/wards/admissions/${encodeURIComponent(admissionId)}/rounds`, { method: "POST", body: JSON.stringify(payload) }),
   getMyWardRoundsToday: () => apiRequest<ApiDoctorWardRoundToday[]>("/doctors/me/ward-rounds/today"),
@@ -886,6 +898,49 @@ export interface ApiAdmission {
   attendingDoctor?: { user: { id: string; name: string } } | null
   transfers?: ApiTransferRecord[]
 }
+export interface ApiWardMedicineOrder {
+  id: string
+  admissionId: string
+  orderNote: string
+  createdAt: string
+  issuedAt: string | null
+  returnedAt: string | null
+  items: Array<{
+    id: string
+    medicineId: string
+    quantity: number
+    issuedQuantity: number
+    returnedQuantity: number
+    unitPrice: number | string | null
+    invoiceItemId: string | null
+    fefoBatches?: Array<{ batchNumber: string; expiryDate: string; quantity: number }>
+    medicine: { id: string; name: string; strength?: string | null; form?: string | null }
+  }>
+}
+export interface ApiIpdWardAdmission {
+  id: string
+  admissionDate: string
+  patient: { id: string; mrNumber: string; firstName: string; lastName: string }
+  bed: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string } } }
+}
+export interface ApiIpdServiceCharge {
+  id: string
+  name: string
+  category: string
+  defaultPrice: number | string
+  isActive: boolean
+}
+export interface ApiIpdRunningBill {
+  admissionId: string
+  invoice: ApiInvoice
+  categories: {
+    bed: ApiInvoiceItem[]
+    medicines: ApiInvoiceItem[]
+    services: ApiInvoiceItem[]
+    tests: ApiInvoiceItem[]
+  }
+  totals: { charged: number | string; paid: number | string; balance: number | string }
+}
 export interface ApiTransferRecord { id: string; admissionId: string; fromBedId: string; toBedId: string; transferDate: string; reason: string; createdBy?: string; fromBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } }; toBed?: { bedNumber: string; room: { roomNumber: string; ward: { wardName: string; wardType: ApiWardType } } } }
 export interface ApiAdmitPatientInput { patientId: string; bedId: string; attendingDoctorId: string; admissionType?: ApiAdmissionType; admissionReason: string; depositAmount?: number; expectedStayDays?: number; dailyRate?: number; admissionNotes?: string }
 export interface ApiTransferInput { toBedId: string; reason: string }
@@ -1339,7 +1394,7 @@ export type ApiUltrasoundStructuredValue = string | number | boolean | { status:
 export type ApiUltrasoundTemplateFieldType = "organ" | "text" | "number" | "date" | "select" | "estimatedDueDate" | "gestationalAge"
 export interface ApiUltrasoundTemplateField { key: string; label: string; type: ApiUltrasoundTemplateFieldType; unit?: string; options?: string[]; calculatedFrom?: string; patientGender?: "MALE" | "FEMALE" | "OTHER" }
 export interface ApiUltrasoundTemplate { id: string; examinationType: string; sections: unknown[]; isActive: boolean }
-export interface ApiCreateUltrasoundOrderInput { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string }
+export interface ApiCreateUltrasoundOrderInput { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string; admissionId?: string }
 export interface ApiScheduleUltrasoundInput { scheduledAt: string; technicianId: string }
 export interface ApiCompleteUltrasoundInput { findings: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; imageUrls?: string[]; imageCaptions?: string[] }
 export interface ApiUltrasoundReviewInput { findings?: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; amendmentReason?: string }
@@ -1389,7 +1444,7 @@ export interface ApiUltrasoundAuditEntry {
 }
 export interface ApiUltrasoundAuditFilters { page?: number; limit?: number; from?: string; to?: string; userId?: string; action?: ApiUltrasoundAuditAction; search?: string }
 export interface ApiUltrasoundAuditPage { items: ApiUltrasoundAuditEntry[]; total: number; page: number; limit: number }
-export interface ApiCreateLabOrderInput { patientId: string; doctorId?: string; testId: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; sampleType?: string; clinicalNotes?: string; consultationId?: string; discountPercent?: number; discountReason?: string; referringClinicAccountId?: string }
+export interface ApiCreateLabOrderInput { patientId: string; doctorId?: string; testId: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; sampleType?: string; clinicalNotes?: string; consultationId?: string; admissionId?: string; discountPercent?: number; discountReason?: string; referringClinicAccountId?: string }
 export interface ApiCreateLabPackageOrderInput { patientId: string; doctorId?: string; packageId: string; priority?: "ROUTINE" | "URGENT" | "EMERGENCY"; sampleType?: string; clinicalNotes?: string; consultationId?: string; discountPercent?: number; discountReason?: string; referringClinicAccountId?: string }
 export interface ApiLabPackageOrderResult { orders: ApiLabOrder[]; invoice: ApiInvoice }
 export interface ApiLabBillingSettings { requirePaymentBeforeCollection: boolean }
@@ -1543,11 +1598,21 @@ export interface ApiInvoiceItem {
   sourceType?: string | null
   sourceId?: string | null
   sourceDepartment?: ApiInvoiceDepartment | null
+  admissionId?: string | null
+  bedId?: string | null
+  dayIndex?: number | null
+  serviceCategory?: string | null
+  serviceDate?: string | null
+  reversedAt?: string | null
+  reversalReason?: string | null
+  reversedBy?: string | null
+  createdAt?: string
 }
 
 export interface ApiPayment {
   id: string
   type?: "PAYMENT" | "REFUND"
+  purpose?: "DEPOSIT" | "PAYMENT"
   paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET" | "ONLINE"
   amount: number | string
   referenceNumber?: string | null
@@ -2151,6 +2216,8 @@ export interface ApiPatientLedgerEntry {
   id: string
   type: "ADVANCE_DEPOSIT"
   admissionId: string
+  invoiceId?: string | null
+  paymentId?: string | null
   amount: number | string
   paymentMethod: ApiPayment["paymentMethod"]
   notes?: string | null
