@@ -83,3 +83,28 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 | Multi-department outstanding filter and billing-staff lookup scope | `careplus-backend/tests/integration/billing-part1b-routes.database.test.ts` | `filters outstanding invoices across selected departments and scopes the billing staff lookup` | PASS |
 
 - No new extra findings. No schema changes or migrations were needed. No changes were pushed.
+
+## Prompt 4 — Phase 3 Admin consolidation
+
+- Status: DONE
+- Date: 2026-10-25
+- Implementation commit: `4ead924` (`feat(billing): consolidate admin department tabs`)
+- Admin navigation now has one Lab, Pharmacy, and Ultrasound entry plus All billing. Each department workspace provides Overview, Work items, Billing, History, and a Manage selector retaining the existing catalog, inventory, settings, reports, ledger, POS billing, invoices, khata, discount audit, sale adjustments, and ultrasound audit pages.
+- Billing Manager navigation includes All billing and department billing entries. Its department workspaces expose Billing and History only; role guards and backend authorization were preserved.
+- Legacy department page URLs redirect Admin and Billing Manager users into the matching workspace section; staff-role fallbacks remain on the existing guarded pages.
+- All billing now displays per-department invoiced, collected, refunded, outstanding, and billed-via-IPD totals; provides department/status/date/staff/search filters and server pagination; and exports every matching row by paging through the filtered backend results. Export uses the existing tested `toCsv` helper.
+- Department overview panels show today and selected-period totals for invoiced, collected, refunded, outstanding, and source-attributed IPD billing.
+- Backend build: PASS (`npm --prefix careplus-backend run build`, exit 0).
+- Frontend build: PASS (`npm --prefix careplus-frontend run build`, exit 0; Vite reported the existing large-chunk warning).
+- Frontend lint: PASS (`npm --prefix careplus-frontend run lint`, exit 0; warnings remain, none in Prompt 4 files).
+- Full backend Jest on `careplus_test`: PASS — 60/60 suites, 404/404 tests, 0 snapshots.
+- Playwright: PASS — 8/8 tests across `billing-consolidation.spec.ts` and `billing-department-screens.spec.ts`; includes the 390px responsive check.
+- No schema changes or migrations were needed. No new extra findings. No changes were pushed.
+
+| Item | Test file | Test name | Result |
+|---|---|---|---|
+| Role navigation contents | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `department navigation is consolidated without changing role-specific links` | PASS for Admin, Billing Manager, Receptionist, Lab Technician, Pharmacist, Ultrasound staff, Doctor, and Nurse. |
+| Legacy route redirects | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `legacy department links redirect into the appropriate consolidated section` | PASS for Lab catalog, Ultrasound reports, and Pharmacy khata routes. |
+| All billing, filters, pagination, CSV, and department collection totals | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `Admin collects in Lab and Pharmacy and exports every filtered All billing row` | PASS; verifies Lab/Pharmacy payments in the department views and All billing totals, 22 filtered rows over two pages, staff/status/date/department/search filters, full CSV export, and 390px width. |
+| CSV escaping | `careplus-frontend/tests/e2e/billing-consolidation.spec.ts` | `CSV formatter escapes commas, quotes, and embedded newlines` | PASS using the shared `toCsv` helper. |
+| Existing department billing role flows | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | Lab Technician, Ultrasound staff, Pharmacist, and Receptionist collection/history scenarios | PASS — 4/4. |
