@@ -103,8 +103,16 @@ for (const scenario of departmentCases) {
       await expect(page.getByRole("button", { name: "Void Invoice" })).toHaveCount(0)
       await page.getByRole("button", { name: "Receive Payment" }).click()
       await page.locator('input[type="number"]').fill("25")
+      await page.locator("#payment-reference").fill("BILLING-E2E-REFERENCE")
       await page.getByRole("button", { name: "Confirm Payment" }).click()
       await expect(page.getByRole("cell", { name: "Collected" })).toBeVisible()
+      await expect(page.getByRole("cell", { name: "BILLING-E2E-REFERENCE" })).toBeVisible()
+      const receipt = page.locator("#pharmacy-print-root")
+      await expect(receipt).toBeAttached()
+      await expect(receipt).toContainText(invoice.invoiceNumber)
+      await page.evaluate(() => { window.print = () => undefined })
+      await page.getByRole("button", { name: "Print Receipt" }).click()
+      await expect.poll(() => page.locator("body").getAttribute("data-careplus-printing")).toBe("pharmacy-print-root")
 
       if (scenario.name !== "Receptionist") {
         await page.goto(scenario.path)

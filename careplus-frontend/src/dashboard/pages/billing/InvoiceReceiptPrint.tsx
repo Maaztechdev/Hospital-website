@@ -31,7 +31,7 @@ export function InvoiceReceiptPrint({ invoice, payment }: { invoice: Invoice; pa
           <tr><th>Amount</th><td className="number">{formatCurrency(payment.amount)}</td></tr>
           <tr><th>Method</th><td>{payment.method}</td></tr>
           <tr><th>Received by</th><td>{payment.receivedBy ?? "Billing staff"}</td></tr>
-          <tr><th>Reference / Reason</th><td>{payment.reason ?? payment.notes ?? "—"}</td></tr>
+          <tr><th>Reference / Reason</th><td>{[payment.referenceNumber, payment.reason, payment.notes].filter(Boolean).join(" · ") || "—"}</td></tr>
           <tr><th>Invoice total</th><td className="number">{formatCurrency(invoice.grandTotal ?? 0)}</td></tr>
           <tr><th>Balance</th><td className="number">{formatCurrency(invoice.balanceAmount ?? 0)}</td></tr>
         </tbody>

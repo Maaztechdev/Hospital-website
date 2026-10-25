@@ -248,6 +248,7 @@ export interface Payment {
   method: "Cash" | "Card" | "Bank Transfer" | "Mobile Wallet" | "Online"
   date: string
   receivedBy?: string
+  referenceNumber?: string
   notes?: string
   reason?: string
   reversed?: boolean

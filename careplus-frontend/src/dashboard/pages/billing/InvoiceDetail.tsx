@@ -34,6 +34,7 @@ export default function InvoiceDetail() {
   const [voidOpen, setVoidOpen] = React.useState(false)
   const [refundOpen, setRefundOpen] = React.useState(false)
   const [amount, setAmount] = React.useState("")
+  const [paymentReference, setPaymentReference] = React.useState("")
   const [refundAmount, setRefundAmount] = React.useState("")
   const [refundMethod, setRefundMethod] = React.useState<Payment["method"]>("Cash")
   const [refundReference, setRefundReference] = React.useState("")
@@ -117,13 +118,18 @@ export default function InvoiceDetail() {
     paymentSubmittingRef.current = true
     setPaymentSubmitting(true)
     try {
-      const updated = await api.recordPayment(invoice!.id, { paymentMethod: method.toUpperCase().replace(" ", "_") as "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET" | "ONLINE", amount: n, notes: notes || undefined })
+      const updated = await api.recordPayment(invoice!.id, {
+        paymentMethod: method.toUpperCase().replace(" ", "_") as "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET" | "ONLINE",
+        amount: n,
+        referenceNumber: paymentReference.trim() || undefined,
+        notes: notes || undefined,
+      })
       const fresh = await api.getInvoice(updated.id)
       const mapped = toInvoice(fresh, patient)
       setLoadedInvoice(mapped)
       dispatch({ type: "UPSERT_INVOICE", invoice: mapped })
       toast({ title: "Payment received", description: `${formatCurrency(n)} via ${method}.`, variant: "success" })
-      setPaymentOpen(false); setAmount(""); setNotes("")
+      setPaymentOpen(false); setAmount(""); setPaymentReference(""); setNotes("")
     } catch (error) {
       toast({ title: "Unable to record payment", description: error instanceof Error ? error.message : "Please try again.", variant: "error" })
     } finally {
@@ -286,7 +292,18 @@ export default function InvoiceDetail() {
             {invoice.payments.length > 0 ? (
               <table className="invoice-print-items invoice-print-payment-table">
                 <thead><tr><th>Date</th><th>Type</th><th className="number">Amount</th><th>Method</th><th>Received By</th><th>Notes</th></tr></thead>
-                <tbody>{invoice.payments.map((payment) => <tr key={payment.id}><td>{formatDateTime(payment.date)}</td><td>{payment.type === "REFUND" ? "Refund" : "Payment"}</td><td className="number">{formatCurrency(payment.amount)}</td><td>{payment.method}</td><td>{payment.receivedBy ?? "—"}</td><td>{payment.reason ?? payment.notes ?? "—"}</td></tr>)}</tbody>
+                <tbody>
+                  {invoice.payments.map((payment) => (
+                    <tr key={payment.id}>
+                      <td>{formatDateTime(payment.date)}</td>
+                      <td>{payment.type === "REFUND" ? "Refund" : "Payment"}</td>
+                      <td className="number">{formatCurrency(payment.amount)}</td>
+                      <td>{payment.method}</td>
+                      <td>{payment.receivedBy ?? "—"}</td>
+                      <td>{[payment.referenceNumber, payment.reason, payment.notes].filter(Boolean).join(" · ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             ) : <p>No payments recorded.</p>}
           </section>
@@ -363,7 +380,7 @@ export default function InvoiceDetail() {
                     <td className="pr-4">{payment.method}</td>
                     <td className="pr-4">{payment.receivedBy ?? "—"}</td>
                     <td className={`pr-4 font-medium ${payment.reversed || payment.type === "REFUND" ? "text-[var(--cp-critical)]" : "text-[var(--cp-success)]"}`}>{payment.reversed ? "Reversed" : payment.type === "REFUND" ? "Refunded" : "Collected"}</td>
-                    <td>{payment.reason ?? payment.notes ?? "—"}</td>
+                    <td>{[payment.referenceNumber, payment.reason, payment.notes].filter(Boolean).join(" · ") || "—"}</td>
                   </tr>
                 ))}
                 {invoice.payments.length === 0 && <tr><td colSpan={6} className="py-3 text-[var(--cp-ink-soft)]">No payments recorded yet.</td></tr>}
@@ -400,16 +417,18 @@ export default function InvoiceDetail() {
         <p className="mb-3 rounded-lg bg-[var(--cp-bg)] px-3 py-2 text-sm text-[var(--cp-ink-soft)]">
           Current balance: <strong className="cp-tabular text-[var(--cp-ink)]">{formatCurrency(balance)}</strong>
         </p>
-        <Label>Amount</Label>
-        <Input type="number" min="0" max={balance} step="any" className="cp-tabular" value={amount} aria-invalid={Boolean(amountError)} aria-describedby={amountError ? "payment-amount-error" : undefined} onChange={(e) => setAmount(e.target.value)} />
+        <Label htmlFor="payment-amount">Amount</Label>
+        <Input id="payment-amount" type="number" min="0" max={balance} step="any" className="cp-tabular" value={amount} aria-invalid={Boolean(amountError)} aria-describedby={amountError ? "payment-amount-error" : undefined} onChange={(e) => setAmount(e.target.value)} />
         {amountError && <p id="payment-amount-error" role="alert" className="mt-1 text-xs text-[var(--cp-critical)]">{amountError}</p>}
         <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setAmount(String(balance))}>Full balance</Button>
-        <Label className="mt-3">Method</Label>
-        <Select value={method} onChange={(e) => setMethod(e.target.value as Payment["method"])}>
+        <Label className="mt-3" htmlFor="payment-method">Method</Label>
+        <Select id="payment-method" value={method} onChange={(e) => setMethod(e.target.value as Payment["method"])}>
           <option>Cash</option><option>Card</option><option>Bank Transfer</option><option>Mobile Wallet</option><option>Online</option>
         </Select>
-        <Label className="mt-3">Notes (optional)</Label>
-        <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Label className="mt-3" htmlFor="payment-reference">Reference (optional)</Label>
+        <Input id="payment-reference" value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
+        <Label className="mt-3" htmlFor="payment-notes">Notes (optional)</Label>
+        <Input id="payment-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
         <div className="mt-5 flex justify-end gap-2 border-t border-[var(--cp-border)] pt-4">
           <Button variant="outline" size="sm" onClick={() => setPaymentOpen(false)}>Cancel</Button>
           <Button size="sm" disabled={paymentSubmitting || Boolean(amountError)} onClick={receivePayment}>{paymentSubmitting ? "Recording..." : "Confirm Payment"}</Button>

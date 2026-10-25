@@ -57,3 +57,29 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Final gate: backend build PASS; frontend build PASS (Vite chunk-size warning); frontend lint PASS (45 warnings); full backend Jest PASS (60/60 suites, 403/403 tests, 0 snapshots).
 - Test adjustments: existing direct invoice creation tests now specify RECEPTION. The prior Pharmacy credit-sale billing bypass assertion now verifies the required cashier collection behavior; Pharmacy POS and sale adjustment/return suite passed.
 - No Part 1C work started.
+
+## Prompt 3 — Phase 2 department billing screens
+
+- Status: DONE
+- Date: 2026-10-25
+- Implementation commit: `a8c900d` (`Build department billing screens`)
+- Added the reusable `DepartmentBillingPanel` and invoice table for Lab, Ultrasound, Pharmacy, and Receptionist department collections. Panels include department/status/date/patient/staff filters, server pagination, pending-payment view, loading/error/empty states, manual invoice creation, and navigation to shared invoice details.
+- Added full invoice detail loading for direct department-role links, partial payment collection by method, amount, and reference, payment/refund/reversal history, mandatory-reason refund and void dialogs restricted to Admin and Billing Manager, and Pharmacy-styled receipt printing.
+- Added role-guarded Lab, Ultrasound, Pharmacy billing-history, and Receptionist collection routes/navigation. Receptionist's main Billing list is scoped to RECEPTION; the separate collection view includes only outstanding LAB, PHARMACY, and ULTRASOUND invoices.
+- Added the billing staff lookup and multi-department/OUTSTANDING list filters; service and route authorization remain enforced. Existing Pharmacy POS, return/adjustment, khata, and discount-audit screens were not changed by this prompt.
+- Unbilled-work suggestions were skipped after inspecting the existing flows: Lab invoices are created in the order/billing transaction, Ultrasound invoices are created with the order, and Pharmacy invoices are created with sales/dispensing. There is no separate completed-but-unbilled work queue in those flows to suggest.
+- Backend build: PASS (`npm --prefix careplus-backend run build`, exit 0).
+- Frontend build: PASS (`npm --prefix careplus-frontend run build`, exit 0; Vite reported the existing large-chunk warning).
+- Frontend lint: PASS (`npm --prefix careplus-frontend run lint`, exit 0; warnings reported).
+- Full backend Jest on `careplus_test`: PASS — 60/60 suites, 404/404 tests, 0 snapshots.
+- Billing Playwright specs: PASS — 4/4 tests, including 390px viewport, department access restrictions, payment history, hidden refund/void controls for non-authorized roles, and receipt-print target behavior.
+
+| Item | Test file | Test name | Result |
+|---|---|---|---|
+| Lab Technician billing, payment, history, cross-department denial, and receipt | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | `Lab Technician collects an invoice, sees payment history, and cannot access IPD/other billing` | PASS |
+| Ultrasound staff billing, payment, history, cross-department denial, and receipt | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | `Ultrasound staff collects an invoice, sees payment history, and cannot access IPD/other billing` | PASS |
+| Pharmacist billing, payment, history, cross-department denial, and receipt | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | `Pharmacist collects an invoice, sees payment history, and cannot access IPD/other billing` | PASS |
+| Receptionist cross-department collection and IPD denial | `careplus-frontend/tests/e2e/billing-department-screens.spec.ts` | `Receptionist collects an invoice, sees payment history, and cannot access IPD/other billing` | PASS |
+| Multi-department outstanding filter and billing-staff lookup scope | `careplus-backend/tests/integration/billing-part1b-routes.database.test.ts` | `filters outstanding invoices across selected departments and scopes the billing staff lookup` | PASS |
+
+- No new extra findings. No schema changes or migrations were needed. No changes were pushed.

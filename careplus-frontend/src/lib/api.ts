@@ -1544,6 +1544,7 @@ export interface ApiPayment {
   type?: "PAYMENT" | "REFUND"
   paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET" | "ONLINE"
   amount: number | string
+  referenceNumber?: string | null
   notes?: string | null
   reason?: string | null
   paymentDate?: string
@@ -1596,6 +1597,7 @@ export type ApiInvoiceDepartment = "RECEPTION" | "LAB" | "PHARMACY" | "ULTRASOUN
 export interface ApiRecordPaymentInput {
   paymentMethod: ApiPayment["paymentMethod"]
   amount: number
+  referenceNumber?: string
   notes?: string
 }
 
@@ -2492,7 +2494,7 @@ export function toInvoice(invoice: ApiInvoice, patient?: Patient): Invoice {
     patientName: joinedPatient?.name ?? (invoice.patientId ? "Deleted patient" : "Walk-in customer"),
     date: invoice.createdAt,
     lineItems: invoice.items.map((item) => ({ id: item.id, category: invoiceCategoryMap[item.itemType], description: item.description, qty: item.quantity, unitPrice: Number(item.unitPrice), discount: Number(item.discount) })),
-    payments: invoice.payments.map((payment) => ({ id: payment.id, type: payment.type ?? "PAYMENT", amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.paymentDate ?? payment.createdAt, receivedBy: payment.receivedBy, notes: payment.notes ?? undefined, reason: payment.reason ?? undefined, reversed: payment.reversed })),
+    payments: invoice.payments.map((payment) => ({ id: payment.id, type: payment.type ?? "PAYMENT", amount: Number(payment.amount), method: paymentMethodMap[payment.paymentMethod], date: payment.paymentDate ?? payment.createdAt, receivedBy: payment.receivedBy, referenceNumber: payment.referenceNumber ?? undefined, notes: payment.notes ?? undefined, reason: payment.reason ?? undefined, reversed: payment.reversed })),
     status: invoice.status === "PAID" ? "Paid"
       : invoice.status === "PARTIAL" ? "Partial"
         : invoice.status === "REFUNDED" ? "Refunded"
