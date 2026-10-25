@@ -62,7 +62,7 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 
 - Status: DONE
 - Date: 2026-10-25
-- Implementation commit: `a8c900d` (`Build department billing screens`)
+- Implementation commits: `a8c900d` (`Build department billing screens`) and `e47fd82` (payment-reference support and final Prompt 3 verification).
 - Added the reusable `DepartmentBillingPanel` and invoice table for Lab, Ultrasound, Pharmacy, and Receptionist department collections. Panels include department/status/date/patient/staff filters, server pagination, pending-payment view, loading/error/empty states, manual invoice creation, and navigation to shared invoice details.
 - Added full invoice detail loading for direct department-role links, partial payment collection by method, amount, and reference, payment/refund/reversal history, mandatory-reason refund and void dialogs restricted to Admin and Billing Manager, and Pharmacy-styled receipt printing.
 - Added role-guarded Lab, Ultrasound, Pharmacy billing-history, and Receptionist collection routes/navigation. Receptionist's main Billing list is scoped to RECEPTION; the separate collection view includes only outstanding LAB, PHARMACY, and ULTRASOUND invoices.
