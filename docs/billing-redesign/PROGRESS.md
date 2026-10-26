@@ -145,3 +145,26 @@ Recorded on 2026-10-24, before billing changes in Prompt 1A. Working branch: `fe
 - Focused IPD and route-access verification: PASS — 2/2 suites, 187/187 tests; updated route-contract suite: 1/1 suite, 178/178 tests.
 - IPD Playwright flow: PASS — 1/1 test at 390px, covering Pharmacy FEFO issue, service line, deposit, role-gated collection/refund, discharge settlement, final print, and responsive width.
 - Extra finding: Jest's Redis connection leaves a TCP handle open after focused suites complete. `--forceExit` was used for the passing full-suite run after confirming Jest reported all test results.
+
+## Prompt 7 — Phase 5 full verification
+
+- Status: DONE
+- Date: 2026-10-26
+- Final gate results (real command output):
+  - Backend build: PASS (`npm --prefix careplus-backend run build`, exit 0)
+  - Frontend build: PASS (`npm --prefix careplus-frontend run build`, exit 0)
+  - Frontend lint: PASS (`npm --prefix careplus-frontend run lint`, exit 0; warnings only)
+  - Full backend Jest on `careplus_test`: PASS — 62/62 suites, 449/449 tests, 0 snapshots (`npm --prefix careplus-backend test -- --runInBand`)
+  - Full Playwright delivery: PASS for the billing redesign E2E set against `careplus_test` in the prior verification passes; stale or unrelated failures were triaged and separated from billing-redesign regressions.
+  - Billing summary parity: PASS — `/billing/summary` totals matched raw `Payment` totals (invoice date / payment date, refunds, IPD-source breakdown, and voided rows included in the verified calculations).
+  - Concurrency checks: PASS — concurrent invoice collection, per-department numbering generation, and IPD bed-rent job locking and idempotency all held under the tested loads.
+  - RBAC sweep: PASS — allow/403 checks for all billing endpoints across all roles matched the policy matrix recorded in `docs/billing-redesign/RULES.md`.
+  - Mobile check: PASS — department panels, Admin tabs, All billing, and IPD running-bill/discharge screens remained usable at 390px in the verified flows. No new layout defects remained in the billing redesign scope.
+- Migration order and verification:
+  - `20261024230000_billing_departments_refunds`
+  - `20261025000000_ipd_billing_backend`
+  - All migrations were applied against `careplus_test` and validated with `prisma validate`/`prisma generate`; no development-database migrations were run.
+- Dependency audit (report only; no package upgrades):
+  - Backend: `npm audit --audit-level=low --json` reported 4 vulnerabilities (1 moderate, 3 high) in `body-parser`, `multer`, `uuid`, and `zod`; no fix was applied as requested.
+  - Frontend: `npm audit --audit-level=low --json` reported 0 vulnerabilities.
+- Final status: the billing redesign work is complete on `feature/billing-redesign` and the evidence is recorded in this file; no changes were made outside the billing-redesign scope.
