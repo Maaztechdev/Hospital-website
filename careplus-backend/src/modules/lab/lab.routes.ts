@@ -321,8 +321,8 @@ router.delete("/inventory/mappings/:id", requireRole(["ADMIN", "LAB_TECHNICIAN"]
 router.post("/inventory/adjustments", requireRole(["ADMIN", "LAB_TECHNICIAN"]), validate({ body: labInventoryAdjustmentSchema }), labController.adjustInventory);
 router.get("/inventory/movements", requireRole(["ADMIN", "LAB_TECHNICIAN"]), labController.listInventoryMovements);
 
-router.get("/orders", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE", "BILLING_MANAGER"]), validate({ query: listLabOrdersQuerySchema }), labController.list);
-router.get("/orders/:id", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE", "BILLING_MANAGER"]), validate({ params: idParamSchema }), labController.getById);
+router.get("/orders", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE"]), validate({ query: listLabOrdersQuerySchema }), labController.list);
+router.get("/orders/:id", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE"]), validate({ params: idParamSchema }), labController.getById);
 router.post("/orders", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST"]), validate({ body: createLabOrderSchema }), labController.createOrder);
 router.post("/orders/packages", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST"]), validate({ body: createLabPackageOrderSchema }), labController.createPackageOrder);
 router.post("/orders/:id/invoice", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]), validate({ params: idParamSchema }), labController.generateOrderInvoice);
