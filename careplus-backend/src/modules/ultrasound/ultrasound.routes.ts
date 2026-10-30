@@ -14,8 +14,10 @@ import { writeAuditLog } from "@common/utils/auditLog";
 import { completeUltrasoundSchema, createUltrasoundOrderSchema, idParamSchema, listUltrasoundOrdersQuerySchema, patientParamSchema, reviewUltrasoundSchema, scheduleUltrasoundSchema, ultrasoundAnalyticsRangeSchema, ultrasoundAuditTrailQuerySchema, ultrasoundPricingSchema, ultrasoundScanCatalogSchema, updateUltrasoundTemplateSchema } from "./ultrasound.validators";
 
 const viewRoles = ["ADMIN", "DOCTOR", "RECEPTIONIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"] as const;
-const technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
+const performerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
+const _technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
 const reviewRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST"] as const;
+const queueRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
 const deliveryRoles = ["ADMIN", "RECEPTIONIST"] as const;
 const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 }, fileFilter: (_req, file, callback) => callback(null, ["image/jpeg", "image/jfif", "image/png", "application/dicom", "application/octet-stream"].includes(file.mimetype)) });
 
@@ -127,6 +129,10 @@ const controller = {
     if (!req.user) throw new UnauthorizedError();
     sendSuccess(res, 200, { data: await ultrasoundService.verify(req.user, req.params.id, req), message: "Ultrasound report verified" });
   }),
+  finalize: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, 200, { data: await ultrasoundService.finalize(req.user, req.params.id, req), message: "Ultrasound report finalized" });
+  }),
   deliver: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
     sendSuccess(res, 200, { data: await ultrasoundService.deliver(req.user, req.params.id, req), message: "Ultrasound report delivered" });
@@ -171,9 +177,9 @@ router.get("/analytics/reports", requireRole([...viewRoles]), validate({ query: 
 router.get("/templates", requireRole([...viewRoles]), controller.listTemplates);
 router.get("/templates/:id", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.getTemplate);
 router.put("/templates/:id", requireRole(["ADMIN"]), validate({ params: idParamSchema, body: updateUltrasoundTemplateSchema }), controller.updateTemplate);
-router.get("/queue", requireRole(["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"]), controller.listQueue);
+router.get("/queue", requireRole([...queueRoles]), controller.listQueue);
 router.get("/reports/:id", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.getReport);
-router.put("/reports/:id", requireRole(["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN", "RADIOLOGIST"]), validate({ params: idParamSchema }), controller.saveReport);
+router.put("/reports/:id", requireRole([...performerRoles]), validate({ params: idParamSchema }), controller.saveReport);
 router.post("/orders", requireRole(["ADMIN", "DOCTOR"]), controller.createOrder);
 router.get("/patient/:patientId", requireRole([...viewRoles]), validate({ params: patientParamSchema }), controller.history);
 router.get("/:id/audit-trail", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.orderAudit);
@@ -182,13 +188,14 @@ router.patch("/:id/pricing", requireRole(["ADMIN"]), validate({ params: idParamS
 router.get("/:id", requireRole([...viewRoles]), validate({ params: idParamSchema }), controller.get);
 router.get("/", requireRole([...viewRoles]), validate({ query: listUltrasoundOrdersQuerySchema }), controller.list);
 router.post("/", requireRole(["DOCTOR", "RADIOLOGIST"]), validate({ body: createUltrasoundOrderSchema }), controller.create);
-router.patch("/:id/schedule", requireRole([...technicianRoles]), validate({ params: idParamSchema, body: scheduleUltrasoundSchema }), controller.schedule);
-router.patch("/:id/start", requireRole([...technicianRoles]), validate({ params: idParamSchema }), controller.start);
-router.patch("/:id/complete", requireRole([...technicianRoles]), validate({ params: idParamSchema, body: completeUltrasoundSchema }), controller.complete);
+router.patch("/:id/schedule", requireRole([...performerRoles]), validate({ params: idParamSchema, body: scheduleUltrasoundSchema }), controller.schedule);
+router.patch("/:id/start", requireRole([...performerRoles]), validate({ params: idParamSchema }), controller.start);
+router.patch("/:id/complete", requireRole([...performerRoles]), validate({ params: idParamSchema, body: completeUltrasoundSchema }), controller.complete);
 router.patch("/:id/review", requireRole([...reviewRoles]), validate({ params: idParamSchema, body: reviewUltrasoundSchema }), controller.review);
 router.patch("/:id/verify", requireRole([...reviewRoles]), validate({ params: idParamSchema }), controller.verify);
+router.patch("/:id/finalize", requireRole([...reviewRoles]), validate({ params: idParamSchema }), controller.finalize);
 router.patch("/:id/deliver", requireRole([...deliveryRoles]), validate({ params: idParamSchema }), controller.deliver);
-router.post("/:id/images", requireRole([...technicianRoles]), imageUpload.array("files", 20), validate({ params: idParamSchema }), asyncHandler(async (req: Request, res: Response) => {
+router.post("/:id/images", requireRole([...performerRoles]), imageUpload.array("files", 20), validate({ params: idParamSchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
   if (files.length === 0) return res.status(400).json({ success: false, message: "At least one valid image is required" });

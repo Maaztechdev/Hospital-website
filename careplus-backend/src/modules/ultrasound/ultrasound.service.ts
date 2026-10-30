@@ -9,7 +9,7 @@ import { notifyUser } from "@common/utils/notify";
 import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { assertAmendmentReason, assertUltrasoundTransitionAllowed } from "./ultrasoundWorkflow";
 import { addIpdChargeInTransaction } from "@modules/ipd/ipdBilling.service";
-import { roundMoney } from "@common/utils/money";
+import { roundMoney, aggregatePaymentTotals } from "@common/utils/money";
 
 async function getActorUltrasoundDoctorId(actor: AccessTokenPayload): Promise<string> {
   const doctor = await prisma.doctor.findUnique({ where: { userId: actor.sub }, select: { id: true } });
@@ -27,7 +27,7 @@ const include = {
 } as const;
 
 const performerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
-const technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
+const _technicianRoles = ["ADMIN", "ULTRASOUND_TECH", "ULTRASOUND_TECHNICIAN"] as const;
 const reviewerRoles = ["ADMIN", "DOCTOR", "RADIOLOGIST"] as const;
 const deliveryRoles = ["ADMIN", "RECEPTIONIST"] as const;
 
@@ -70,6 +70,11 @@ async function transition(actor: AccessTokenPayload, id: string, status: Ultraso
         message: `${saved.examType} scan assigned for ${saved.patient.firstName} ${saved.patient.lastName}.`,
         relatedEntityType: "UltrasoundOrder",
         relatedEntityId: id,
+        variables: {
+          examType: saved.examType,
+          patientName: `${saved.patient.firstName} ${saved.patient.lastName}`.trim(),
+          orderId: id,
+        },
       }, tx);
     }
     if (status === "REPORTED") {
@@ -80,6 +85,11 @@ async function transition(actor: AccessTokenPayload, id: string, status: Ultraso
         message: `${saved.examType} report for ${saved.patient.firstName} ${saved.patient.lastName} is ready to review.`,
         relatedEntityType: "UltrasoundOrder",
         relatedEntityId: id,
+        variables: {
+          examType: saved.examType,
+          patientName: `${saved.patient.firstName} ${saved.patient.lastName}`.trim(),
+          orderId: id,
+        },
       }, tx);
     }
     const transitionAction: AuditAction = status === "SCHEDULED"
@@ -347,14 +357,31 @@ export const ultrasoundService = {
       prisma.ultrasoundOrder.count({ where: { status: "IN_PROGRESS" } }),
       prisma.ultrasoundOrder.count({ where: { status: "REPORTED" } }),
       prisma.ultrasoundOrder.count({ where: activeUrgentWhere }),
-      prisma.payment.aggregate({
-        where: {
-          paymentDate: todayRange,
-          deletedAt: null,
-          invoice: { ultrasoundOrder: { is: { status: { not: "CANCELLED" } } } },
-        },
-        _sum: { amount: true },
-      }),
+      Promise.all([
+        prisma.payment.aggregate({
+          where: {
+            paymentDate: todayRange,
+            type: "PAYMENT",
+            deletedAt: null,
+            invoice: { status: { not: "VOID" }, ultrasoundOrder: { is: { status: { not: "CANCELLED" } } } },
+          },
+          _sum: { amount: true },
+        }),
+        prisma.payment.aggregate({
+          where: {
+            paymentDate: todayRange,
+            type: "REFUND",
+            deletedAt: null,
+            invoice: { status: { not: "VOID" }, ultrasoundOrder: { is: { status: { not: "CANCELLED" } } } },
+          },
+          _sum: { amount: true },
+        }),
+      ]).then(([paymentsAgg, refundsAgg]) =>
+        aggregatePaymentTotals([
+          { type: "PAYMENT", amount: paymentsAgg._sum.amount ?? 0 },
+          { type: "REFUND", amount: refundsAgg._sum.amount ?? 0 },
+        ])
+      ),
       prisma.ultrasoundOrder.findMany({
         orderBy: { updatedAt: "desc" },
         take: 10,
@@ -389,7 +416,7 @@ export const ultrasoundService = {
         inProgress: inProgressCount,
         awaitingVerification: awaitingVerificationCount,
         urgent: urgentCount,
-        todayCollected: numeric(revenue._sum.amount),
+        todayCollected: revenue.netNumber,
       },
       recentActivity,
       scansPerDay,
@@ -402,7 +429,7 @@ export const ultrasoundService = {
       ...(from || to ? { createdAt } : {}),
       status: { not: "CANCELLED" },
     };
-    const turnaroundWhere: Prisma.UltrasoundOrderWhereInput = {
+    const _turnaroundWhere: Prisma.UltrasoundOrderWhereInput = {
       ...(from || to ? { createdAt } : {}),
       status: { in: ["REPORTED", "VERIFIED", "DELIVERED"] },
       completedAt: { not: null },

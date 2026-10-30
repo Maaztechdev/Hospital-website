@@ -11,7 +11,7 @@ import { generateLabOrderNumber } from "@common/utils/sequenceGenerators";
 import { createLabInvoiceInTransaction } from "@modules/billing/billing.service";
 import { getApprovingAdminId, getCashierDiscountLimit } from "@modules/pharmacy/pharmacy.service";
 import { labSettingsSchema } from "./lab.validators";
-import type { createLabOrderSchema, createLabPackageOrderSchema, createLabTestSchema, labPackageSchema } from "./lab.validators";
+import type { createLabTestSchema, labPackageSchema } from "./lab.validators";
 import { applyLabCriticalThresholdDefaults, formatLabReferenceRange, interpretLabValue, resolveLabReferenceRange, type LabParameterInterpretation } from "./lab.resultUtils";
 import { canTransitionLabSampleStatus, canVerifyLabResult, isLabPaymentSatisfied } from "./lab.workflowUtils";
 import { consumeLabInventory } from "./labInventory.service";
@@ -291,6 +291,16 @@ async function createBilledLabOrders(
         },
         update: {},
       });
+      if (Number(invoice.balanceAmount) > 0) {
+        await appendLabLedgerEntry(tx, {
+          accountId: receivableAccount.id,
+          type: "INVOICE_CHARGE",
+          amount: Number(invoice.balanceAmount),
+          invoiceId: invoice.id,
+          notes: `Lab invoice ${invoice.invoiceNumber}`,
+          createdBy: actor.sub,
+        });
+      }
     }
     const orders = [];
     for (const test of selectedTests) {
@@ -911,8 +921,14 @@ export const labService = {
             doctor: { include: { user: { select: { name: true } } } },
           },
         },
-        invoice: actor.role === "LAB_TECHNICIAN" ? false : {
-          select: { id: true, invoiceNumber: true, status: true, grandTotal: true, paidAmount: true, balanceAmount: true },
+        invoice: {
+          include: {
+            items: true,
+            payments: {
+              where: { deletedAt: null },
+              orderBy: { createdAt: "desc" },
+            },
+          },
         },
       },
     });
@@ -940,8 +956,27 @@ export const labService = {
         select: { name: true },
       })
       : null;
+
+    let populatedInvoice = order.invoice ? {
+      ...order.invoice,
+      payments: order.invoice.payments || [],
+    } : null;
+    if (populatedInvoice && populatedInvoice.payments.length > 0) {
+      const userIds = [...new Set(populatedInvoice.payments.map((p) => p.createdBy))];
+      const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+      const nameMap = new Map(users.map((u) => [u.id, u.name]));
+      populatedInvoice = {
+        ...populatedInvoice,
+        payments: populatedInvoice.payments.map((p) => ({
+          ...p,
+          receivedBy: nameMap.get(p.createdBy) ?? "Billing Staff",
+        })),
+      };
+    }
+
     return {
       ...order,
+      invoice: populatedInvoice,
       history,
       sampleRejections,
       technician: technician ? {
@@ -952,31 +987,6 @@ export const labService = {
     };
   },
 
-  async createOrder(actor: AccessTokenPayload, input: LabOrderBillingInput & { testId: string }, req?: Request) {
-    const { orders, invoice } = await createBilledLabOrders(actor, input, req);
-    return { ...orders[0], invoice: { id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status } };
-  },
-
-  async createPackageOrder(actor: AccessTokenPayload, input: LabOrderBillingInput & { packageId: string }, req?: Request) {
-    return createBilledLabOrders(actor, input, req);
-  },
-
-  async updateSampleStatus(actor: AccessTokenPayload, id: string, status: "SAMPLE_COLLECTED" | "PROCESSING" | "CANCELLED", req?: Request) {
-    const order = await prisma.labOrder.findUnique({ where: { id } });
-    if (!order) throw new NotFoundError("Lab order not found");
-    await assertDoctorOwns(actor, order.doctorId);
-    if (!canTransitionLabSampleStatus(order.status, status)) {
-      throw new ConflictError(`Cannot move order from ${order.status} to ${status}`);
-    }
-    return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "lab_orders" WHERE "id" = ${id} FOR UPDATE
-      `;
-      const current = await tx.labOrder.findUniqueOrThrow({ where: { id }, select: { status: true } });
-      if (!canTransitionLabSampleStatus(current.status, status)) {
-        throw new ConflictError(`Cannot move order from ${current.status} to ${status}`);
-      }
-      if (status === "SAMPLE_COLLECTED") await ensureLabPaymentBeforeCollection(tx, id);
   async generateOrderInvoice(
     actor: AccessTokenPayload,
     orderId: string,
@@ -1083,6 +1093,31 @@ export const labService = {
     return result;
   },
 
+  async createOrder(actor: AccessTokenPayload, input: LabOrderBillingInput & { testId: string }, req?: Request) {
+    const { orders, invoice } = await createBilledLabOrders(actor, input, req);
+    return { ...orders[0], invoice: { id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status } };
+  },
+
+  async createPackageOrder(actor: AccessTokenPayload, input: LabOrderBillingInput & { packageId: string }, req?: Request) {
+    return createBilledLabOrders(actor, input, req);
+  },
+
+  async updateSampleStatus(actor: AccessTokenPayload, id: string, status: "SAMPLE_COLLECTED" | "PROCESSING" | "CANCELLED", req?: Request) {
+    const order = await prisma.labOrder.findUnique({ where: { id } });
+    if (!order) throw new NotFoundError("Lab order not found");
+    await assertDoctorOwns(actor, order.doctorId);
+    if (!canTransitionLabSampleStatus(order.status, status)) {
+      throw new ConflictError(`Cannot move order from ${order.status} to ${status}`);
+    }
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "lab_orders" WHERE "id" = ${id} FOR UPDATE
+      `;
+      const current = await tx.labOrder.findUniqueOrThrow({ where: { id }, select: { status: true } });
+      if (!canTransitionLabSampleStatus(current.status, status)) {
+        throw new ConflictError(`Cannot move order from ${current.status} to ${status}`);
+      }
+      if (status === "SAMPLE_COLLECTED") await ensureLabPaymentBeforeCollection(tx, id);
       if (status === "SAMPLE_COLLECTED") {
         const openRejection = await tx.labSampleRejection.findFirst({
           where: { labOrderId: id, recollectedAt: null },
@@ -1422,6 +1457,11 @@ export const labService = {
               message: `${order.test.testName} for patient ${order.patient.firstName} ${order.patient.lastName} includes a critical parameter result.`,
               relatedEntityType: "LabOrder",
               relatedEntityId: id,
+              variables: {
+                testName: order.test.testName,
+                patientName: `${order.patient.firstName} ${order.patient.lastName}`.trim(),
+                orderNumber: order.orderNumber,
+              },
             },
             tx,
           );
@@ -1435,6 +1475,11 @@ export const labService = {
             message: `${order.test.testName} result ready for ${order.patient.firstName} ${order.patient.lastName}`,
             relatedEntityType: "LabOrder",
             relatedEntityId: id,
+            variables: {
+              testName: order.test.testName,
+              patientName: `${order.patient.firstName} ${order.patient.lastName}`.trim(),
+              orderNumber: order.orderNumber,
+            },
           },
           tx
         );
@@ -1490,8 +1535,29 @@ export const labService = {
         orderBy: { createdAt: "desc" },
       });
       if (!result) throw new ConflictError("A saved result is required before verification");
+
+      // Strictly block finalizing with missing required fields
+      if (order.testId) {
+        const test = await tx.labTest.findUnique({
+          where: { id: order.testId },
+          include: { parameters: true },
+        });
+        if (test?.parameters && test.parameters.length > 0) {
+          for (const param of test.parameters) {
+            const paramResult = result.parameters.find((p) => p.parameterId === param.id);
+            if (!paramResult || !paramResult.value || !paramResult.value.trim()) {
+              throw new BadRequestError(`Cannot finalize: parameter '${param.name}' is required`);
+            }
+          }
+        } else if (!result.resultValue || !result.resultValue.trim()) {
+          throw new BadRequestError("Cannot finalize: result value is required");
+        }
+      } else if (!result.resultValue || !result.resultValue.trim()) {
+        throw new BadRequestError("Cannot finalize: result value is required");
+      }
+
       const setting = await tx.setting.findUnique({ where: { key: LAB_SAME_USER_VERIFICATION_SETTING } });
-      if (!canVerifyLabResult(result.createdBy, actor.sub, setting?.value === true)) {
+      if (!canVerifyLabResult(result.createdBy, actor.sub, setting?.value === true, actor.role === "ADMIN")) {
         throw new ForbiddenError("A result author must be recorded and differ from the verifier");
       }
       const changed = await tx.labOrder.updateMany({
