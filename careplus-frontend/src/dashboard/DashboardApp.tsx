@@ -315,7 +315,7 @@ export default function DashboardApp() {
         />
         <Route
           path="lab/:orderId"
-          element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "lab_technician", "pathologist", "nurse", "billing_manager"]}><LabOrderDetail /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard allow={["admin", "doctor", "receptionist", "lab_technician", "pathologist", "nurse"]}><LabOrderDetail /></RoleGuard></DashboardShell>}
         />
 
         <Route

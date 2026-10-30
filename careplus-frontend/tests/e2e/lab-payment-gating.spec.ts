@@ -1,31 +1,12 @@
 import { test, expect, type APIRequestContext } from "@playwright/test"
 import { admin, apiBase, login, openDashboard } from "./test-helpers"
 
-const ROLES_TO_CHECK = [
-  {
-    role: "LAB_TECHNICIAN",
-    email: "labtech@careplus.local",
-    password: "Staff@12345",
-    canReceivePayment: true,
-    canVoidInvoice: false,
-  },
-  {
-    role: "RECEPTIONIST",
-    email: "reception@careplus.local",
-    password: "Staff@12345",
-    canReceivePayment: true,
-    canVoidInvoice: false,
-  },
-  {
-    role: "BILLING_MANAGER",
-    email: "billing-manager@careplus.local",
-    password: "Billing@12345",
-    canReceivePayment: true,
-    canVoidInvoice: true,
-  },
-]
+interface SetupResult {
+  orderId: string
+  invoiceId: string
+}
 
-async function setupLabOrderWithInvoice(request: APIRequestContext) {
+async function setupLabOrderWithInvoice(request: APIRequestContext): Promise<SetupResult> {
   const adminSession = await login(request, admin)
   const headers = { Authorization: `Bearer ${adminSession.accessToken}` }
   const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
@@ -67,39 +48,50 @@ async function setupLabOrderWithInvoice(request: APIRequestContext) {
   // 4. Generate invoice
   const invoiceRes = await request.post(`${apiBase}/lab/orders/${order.id}/invoice`, { headers })
   expect(invoiceRes.ok(), await invoiceRes.text()).toBeTruthy()
+  const invoice = (await invoiceRes.json()).data
 
-  return order.id as string
+  return { orderId: order.id, invoiceId: invoice.id }
 }
 
-test.describe("LabOrderDetail Billing Action Role Gating", () => {
-  let sharedOrderId: string
+test.describe("Lab & Billing Payment and Void Role Gating", () => {
+  let fixture: SetupResult
 
   test.beforeAll(async ({ request }) => {
-    sharedOrderId = await setupLabOrderWithInvoice(request)
+    fixture = await setupLabOrderWithInvoice(request)
   })
 
-  for (const spec of ROLES_TO_CHECK) {
-    test(`Role ${spec.role}: Receive payment is ${spec.canReceivePayment ? "visible" : "hidden"} and Void invoice is ${spec.canVoidInvoice ? "visible" : "hidden"}`, async ({ page, request }) => {
-      const session = await login(request, { email: spec.email, password: spec.password })
-      await openDashboard(page, session, `/dashboard/lab/${sharedOrderId}`)
+  test("Role LAB_TECHNICIAN on LabOrderDetail: Receive Payment is visible, Void Invoice is hidden", async ({ page, request }) => {
+    const session = await login(request, { email: "labtech@careplus.local", password: "Staff@12345" })
+    await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
 
-      // Wait for page header and invoice summary
-      await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Void Invoice" })).toHaveCount(0)
+  })
 
-      const receivePaymentButton = page.getByRole("button", { name: "Receive Payment" })
-      const voidInvoiceButton = page.getByRole("button", { name: "Void Invoice" })
+  test("Role RECEPTIONIST on LabOrderDetail: Receive Payment is visible, Void Invoice is hidden", async ({ page, request }) => {
+    const session = await login(request, { email: "reception@careplus.local", password: "Staff@12345" })
+    await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
 
-      if (spec.canReceivePayment) {
-        await expect(receivePaymentButton).toBeVisible()
-      } else {
-        await expect(receivePaymentButton).toHaveCount(0)
-      }
+    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Void Invoice" })).toHaveCount(0)
+  })
 
-      if (spec.canVoidInvoice) {
-        await expect(voidInvoiceButton).toBeVisible()
-      } else {
-        await expect(voidInvoiceButton).toHaveCount(0)
-      }
-    })
-  }
+  test("Role ADMIN on LabOrderDetail: Receive Payment is visible and Void Invoice is visible", async ({ page, request }) => {
+    const session = await login(request, admin)
+    await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
+
+    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Void Invoice" })).toBeVisible()
+  })
+
+  test("Role BILLING_MANAGER on InvoiceDetail: Receive Payment is visible and Void Invoice is visible", async ({ page, request }) => {
+    const session = await login(request, { email: "billing-manager@careplus.local", password: "Billing@12345" })
+    await openDashboard(page, session, `/dashboard/billing/${fixture.invoiceId}`)
+
+    await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("button", { name: "Void Invoice" })).toBeVisible()
+  })
 })
