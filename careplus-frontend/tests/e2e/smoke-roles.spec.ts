@@ -125,7 +125,7 @@ interface PageResult {
 test.describe("Multi-role Smoke Test", () => {
   test.setTimeout(420_000)
 
-  test("verify all sidebar pages for all 6 roles", async ({ browser, request }) => {
+  test("verify all sidebar pages for all 7 roles", async ({ browser, request }) => {
     const allResults: PageResult[] = []
 
     for (const roleDef of ROLES) {
@@ -217,11 +217,16 @@ test.describe("Multi-role Smoke Test", () => {
             notes.push(`Failing calls (${failingCalls.length}): ${failingCalls.map(c => `${c.status} ${c.url.split("/").pop()}`).join(", ")}`)
           }
 
-          // Filter out genuinely expected responses if any (documented with reasons)
+          // Allow-list of genuinely expected 4xx/5xx responses, documented with explicit reasons:
+          // Currently, every sidebar page shown to a role is aligned with backend guards, so zero
+          // 401/403/404/5xx calls are expected or tolerated. Any unexpected 4xx/5xx fails the test.
+          const allowList: Array<{ urlPattern: RegExp; status: number; reason: string }> = [
+            // Format: { urlPattern: /\/api\/v1\/.../, status: 403, reason: "Explicit reason why this status is normal/expected" }
+          ]
+
           const unexpectedFailingCalls = failingCalls.filter((call) => {
-            // Genuinely expected allow-list:
-            // (Currently empty - any 401/403/404/5xx is considered an unexpected failure)
-            return true
+            const isTolerated = allowList.some((entry) => entry.urlPattern.test(call.url) && entry.status === call.status)
+            return !isTolerated
           })
 
           const isFail = hasErrorBoundary || isWhiteScreen || pageErrors.length > 0 || unexpectedFailingCalls.length > 0
