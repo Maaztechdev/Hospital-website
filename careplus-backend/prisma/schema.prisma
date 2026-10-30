@@ -246,11 +246,11 @@ enum PaymentType {
   REFUND
 }
 
-
 enum PaymentPurpose {
   PAYMENT
   DEPOSIT
 }
+
 enum InvoiceItemType {
   CONSULTATION
   LAB
@@ -380,6 +380,8 @@ model Department {
   name      String           @unique
   hodId     String?          @map("hod_id")
   status    DepartmentStatus @default(ACTIVE)
+  // Legacy column from migration 20260822060456_init; superseded by status DepartmentStatus
+  isActive  Boolean          @default(true) @map("is_active")
   icon      String?
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
@@ -607,6 +609,7 @@ model Appointment {
   reason          String?
   rejectionReason String?           @map("rejection_reason")
   notes           String?
+  gender          Gender            @map("gender")
   isTest          Boolean           @default(false) @map("is_test")
   waitingSince    DateTime?         @map("waiting_since")
   createdBy       String            @map("created_by")
@@ -624,6 +627,10 @@ model Appointment {
   @@index([appointmentDate])
   @@index([status])
   @@index([patientId])
+  // Note: Partial unique index "appointments_active_doctor_slot_unique" on
+  // (doctor_id, appointment_date, time_slot) where status NOT IN ('CANCELLED', 'COMPLETED', 'NO_SHOW', 'EXPIRED')
+  // is managed by migrations (20261022230000 and 20261023120000) and cannot be represented in Prisma schema.
+  @@index([doctorId, appointmentDate, timeSlot])
   @@index([appointmentDate, status])
   @@index([status, appointmentDate])
   @@map("appointments")
@@ -655,6 +662,7 @@ model Consultation {
   clinicalNotes      String?            @map("clinical_notes")
   prescriptionStatus PrescriptionStatus @default(DRAFT) @map("prescription_status")
   followUpDate       DateTime?          @map("follow_up_date") @db.Date
+  followUpInstructions String?          @map("follow_up_instructions")
   referral           String?
   startedAt          DateTime?          @map("started_at") @db.Timestamptz(6)
   completedAt        DateTime?          @map("completed_at") @db.Timestamptz(6)
@@ -704,7 +712,7 @@ model ConsultationAddendum {
 
 model Prescription {
   id                    String             @id @default(uuid())
-  consultationId        String             @map("consultation_id")
+  consultationId        String?            @map("consultation_id")
   patientId             String             @map("patient_id")
   doctorId              String             @map("doctor_id")
   visitNumber           String?            @map("visit_number")
@@ -733,7 +741,7 @@ model Prescription {
   deletedAt             DateTime?          @map("deleted_at")
   signIdempotencyKey    String?            @unique @map("sign_idempotency_key")
 
-  consultation Consultation        @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  consultation Consultation?       @relation(fields: [consultationId], references: [id], onDelete: SetNull)
   patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor       Doctor              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   items        PrescriptionItem[]
@@ -1222,6 +1230,7 @@ enum UltrasoundOrderStatus {
   REPORTED
   VERIFIED
   DELIVERED
+  FINALIZED
   CANCELLED
 }
 
@@ -1271,6 +1280,7 @@ model UltrasoundOrder {
   @@index([createdAt])
   @@index([priority, createdAt])
   @@index([status, createdAt])
+  @@index([admissionId])
   @@map("ultrasound_orders")
 }
 
@@ -1458,6 +1468,7 @@ model Invoice {
   @@index([department, createdAt])
   @@index([appointmentId])
   @@unique([admissionId])
+  @@index([admissionId])
   @@map("invoices")
 }
 
@@ -1578,6 +1589,7 @@ model InvoiceItem {
   @@index([sourceType, sourceId])
   @@unique([admissionId, dayIndex])
   @@index([admissionId, serviceCategory])
+  @@index([bedId])
   @@map("invoice_items")
 }
 
@@ -1804,6 +1816,7 @@ model Admission {
   medicineOrders  WardMedicineOrder[]
   labOrders       LabOrder[]
   ultrasoundOrders UltrasoundOrder[]
+  surgeries       Surgery[]
 
   @@index([patientId])
   @@index([status])
@@ -1832,6 +1845,8 @@ model PatientLedgerEntry {
 
   @@index([admissionId])
   @@index([patientId, createdAt])
+  @@index([invoiceId])
+  @@index([paymentId])
   @@map("patient_ledger_entries")
 }
 
@@ -2034,14 +2049,17 @@ model Surgery {
   intraoperativeNotes       String?            @map("intraoperative_notes")
   outcomeNotes              String?            @map("outcome_notes")
   postponeReason            String?            @map("postpone_reason")
+  admissionId               String?            @map("admission_id")
 
   patient          Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  admission        Admission?           @relation(fields: [admissionId], references: [id], onDelete: SetNull)
   otRoom           OtRoom               @relation(fields: [otRoomId], references: [id], onDelete: Restrict)
   surgeon          Doctor               @relation("Surgeon", fields: [surgeonId], references: [id], onDelete: Restrict)
   assistantSurgeon Doctor?              @relation("AssistantSurgeon", fields: [assistantSurgeonId], references: [id], onDelete: SetNull)
   anesthetist      Doctor?              @relation("Anesthetist", fields: [anesthetistId], references: [id], onDelete: SetNull)
   statusEvents     SurgeryStatusEvent[]
 
+  @@index([admissionId])
   @@index([otRoomId, scheduledStart])
   @@index([surgeonId, scheduledStart])
   @@index([assistantSurgeonId])

@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import argon2 from "argon2";
 import { generateNextAppointmentToken } from "../src/common/utils/sequenceGenerators";
 import { ultrasoundTemplateDefaults } from "../src/modules/ultrasound/ultrasoundTemplateDefaults";
+import { DEFAULT_NOTIFICATION_TEMPLATES } from "../src/common/constants/notificationTemplates";
 
 const prisma = new PrismaClient();
 
@@ -46,14 +47,19 @@ async function main() {
     update: {},
   });
 
-  // ── Receptionist, Pharmacist, Lab Tech, Nurse ──────────
+  // ── Receptionist, Pharmacist, Lab Tech, Nurse, Billing Manager ──────────
   const staffPasswordHash = await argon2.hash("Staff@12345");
-  const [receptionist, pharmacist, labTech, nurse, ultrasoundTech] = await Promise.all([
+  const billingPasswordHash = await argon2.hash("Billing@12345");
+  const [receptionist, pharmacist, labTech, nurse, ultrasoundTech, billingManager, pathologist, radiologist, ultrasoundTechnician] = await Promise.all([
     prisma.user.upsert({ where: { email: "reception@careplus.local" }, create: { name: "Ayesha Front Desk", email: "reception@careplus.local", passwordHash: staffPasswordHash, role: "RECEPTIONIST" }, update: {} }),
     prisma.user.upsert({ where: { email: "pharmacist@careplus.local" }, create: { name: "Bilal Pharmacist", email: "pharmacist@careplus.local", passwordHash: staffPasswordHash, role: "PHARMACIST" }, update: {} }),
     prisma.user.upsert({ where: { email: "labtech@careplus.local" }, create: { name: "Sana Lab Tech", email: "labtech@careplus.local", passwordHash: staffPasswordHash, role: "LAB_TECHNICIAN" }, update: {} }),
     prisma.user.upsert({ where: { email: "nurse@careplus.local" }, create: { name: "Hina Nurse", email: "nurse@careplus.local", passwordHash: staffPasswordHash, role: "NURSE" }, update: {} }),
     prisma.user.upsert({ where: { email: "ultrasoundtech@careplus.local" }, create: { name: "Hassan Ultrasound Tech", email: "ultrasoundtech@careplus.local", passwordHash: staffPasswordHash, role: "ULTRASOUND_TECH" }, update: {} }),
+    prisma.user.upsert({ where: { email: "billing-manager@careplus.local" }, create: { name: "Tariq Billing Manager", email: "billing-manager@careplus.local", passwordHash: billingPasswordHash, role: "BILLING_MANAGER" }, update: {} }),
+    prisma.user.upsert({ where: { email: "pathologist@careplus.local" }, create: { name: "Dr. Farooq Pathologist", email: "pathologist@careplus.local", passwordHash: staffPasswordHash, role: "PATHOLOGIST" }, update: {} }),
+    prisma.user.upsert({ where: { email: "radiologist@careplus.local" }, create: { name: "Dr. Noman Radiologist", email: "radiologist@careplus.local", passwordHash: staffPasswordHash, role: "RADIOLOGIST" }, update: {} }),
+    prisma.user.upsert({ where: { email: "ultrasoundtechnician@careplus.local" }, create: { name: "Ali Ultrasound Technician", email: "ultrasoundtechnician@careplus.local", passwordHash: staffPasswordHash, role: "ULTRASOUND_TECHNICIAN" }, update: {} }),
   ]);
 
   // ── Doctors ────────────────────────────────────────────
@@ -141,11 +147,11 @@ async function main() {
       await tx.$executeRaw`
         INSERT INTO appointments (
           id, patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
-          appointment_type, status, priority, source, created_by, created_at, updated_at
+          appointment_type, status, priority, source, gender, created_by, created_at, updated_at
         ) VALUES (
           gen_random_uuid()::text, ${demoPatient.id}, ${doctor1.id}, ${departments[0].id}, ${seededAppointmentDate}::date,
           '09:00'::time, ${tokenNumber}, 'CONSULTATION'::"AppointmentType", 'CONFIRMED'::"AppointmentStatus",
-          'ROUTINE'::"Priority", 'WALK_IN'::"AppointmentSource", ${receptionist.id}, NOW(), NOW()
+          'ROUTINE'::"Priority", 'WALK_IN'::"AppointmentSource", ${demoPatient.gender}::"Gender", ${receptionist.id}, NOW(), NOW()
         )
       `;
     });
@@ -235,6 +241,22 @@ async function main() {
     await prisma.otRoom.create({ data: { roomName: "OT-1" } });
   }
 
+  // ── Notification Templates ─────────────────────────────
+  for (const t of DEFAULT_NOTIFICATION_TEMPLATES) {
+    await prisma.notificationTemplate.upsert({
+      where: { notificationType: t.notificationType },
+      update: {},
+      create: {
+        notificationType: t.notificationType,
+        name: t.name,
+        titleTemplate: t.titleTemplate,
+        messageTemplate: t.messageTemplate,
+        availablePlaceholders: t.availablePlaceholders,
+        isActive: true,
+      },
+    });
+  }
+
   console.log("✅ Seed complete.");
   console.log("   Admin login:        admin@careplus.local / Admin@12345");
   console.log("   Doctor login:       dr.ahmed@careplus.local / Doctor@12345");
@@ -243,6 +265,7 @@ async function main() {
   console.log("   Lab tech login:     labtech@careplus.local / Staff@12345");
   console.log("   Nurse login:        nurse@careplus.local / Staff@12345");
   console.log("   Ultrasound tech:   ultrasoundtech@careplus.local / Staff@12345");
+  console.log("   Billing Manager:    billing-manager@careplus.local / Billing@12345");
   console.log(`   Departments: ${departments.length}, Doctors: 2 (${doctor1.id}, ${doctor2.id}), Lab tests: ${labTests.length}`);
   void admin;
   void receptionist;
@@ -250,6 +273,7 @@ async function main() {
   void labTech;
   void nurse;
   void ultrasoundTech;
+  void billingManager;
 }
 
 main()
