@@ -217,7 +217,14 @@ test.describe("Multi-role Smoke Test", () => {
             notes.push(`Failing calls (${failingCalls.length}): ${failingCalls.map(c => `${c.status} ${c.url.split("/").pop()}`).join(", ")}`)
           }
 
-          const isFail = hasErrorBoundary || isWhiteScreen || pageErrors.length > 0
+          // Filter out genuinely expected responses if any (documented with reasons)
+          const unexpectedFailingCalls = failingCalls.filter((call) => {
+            // Genuinely expected allow-list:
+            // (Currently empty - any 401/403/404/5xx is considered an unexpected failure)
+            return true
+          })
+
+          const isFail = hasErrorBoundary || isWhiteScreen || pageErrors.length > 0 || unexpectedFailingCalls.length > 0
           const status: "OK" | "FAIL" = isFail ? "FAIL" : (notes.length > 0 ? "OK" : "OK")
 
           const result: PageResult = {
