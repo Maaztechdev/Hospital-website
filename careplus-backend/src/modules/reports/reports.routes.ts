@@ -7,6 +7,7 @@ import { requireRole } from "@common/middleware/requireRole";
 import { validate } from "@common/middleware/validate";
 import { asyncHandler } from "@common/utils/asyncHandler";
 import { sendSuccess } from "@common/utils/apiResponse";
+import { aggregatePaymentTotals } from "@modules/billing/billing.service";
 
 const dateRangeSchema = z.object({
   from: z.string().date().optional(),
@@ -46,7 +47,7 @@ const reportsService = {
     const createdAt = rangeFilter(from, to);
     const paymentDate = rangeFilter(from, to);
     const invoiceWhere = { status: { not: "VOID" as const }, ...(createdAt ? { createdAt } : {}) };
-    const [invoiceTotals, invoiceCount, paymentTotals, statusRows, categoryRows] = await Promise.all([
+    const [invoiceTotals, invoiceCount, paymentsGross, refundsGross, statusRows, categoryRows] = await Promise.all([
       prisma.invoice.aggregate({
         where: invoiceWhere,
         _sum: { grandTotal: true, balanceAmount: true },
@@ -54,6 +55,16 @@ const reportsService = {
       prisma.invoice.count({ where: invoiceWhere }),
       prisma.payment.aggregate({
         where: {
+          type: "PAYMENT",
+          deletedAt: null,
+          ...(paymentDate ? { paymentDate } : {}),
+          invoice: { status: { not: "VOID" } },
+        },
+        _sum: { amount: true },
+      }),
+      prisma.payment.aggregate({
+        where: {
+          type: "REFUND",
           deletedAt: null,
           ...(paymentDate ? { paymentDate } : {}),
           invoice: { status: { not: "VOID" } },
@@ -74,11 +85,17 @@ const reportsService = {
     const totalInvoiced = Number(invoiceTotals._sum.grandTotal ?? 0);
     const countFor = (status: string) => statusRows.find((row) => row.status === status)?._count._all ?? 0;
     const categoryTotal = (itemType: string) => Number(categoryRows.find((row) => row.itemType === itemType)?._sum.subtotal ?? 0);
+    const paymentTotals = aggregatePaymentTotals([
+      { type: "PAYMENT", amount: paymentsGross._sum.amount ?? 0 },
+      { type: "REFUND", amount: refundsGross._sum.amount ?? 0 },
+    ]);
     return {
       invoiceCount,
       totalBilled: totalInvoiced,
       totalInvoiced,
-      totalCollected: Number(paymentTotals._sum.amount ?? 0),
+      totalCollected: paymentTotals.netNumber,
+      grossCollected: paymentTotals.grossNumber,
+      refundsTotal: paymentTotals.refundsNumber,
       totalOutstanding: Number(invoiceTotals._sum.balanceAmount ?? 0),
       allTime: {
         paidInvoices: countFor("PAID"),
@@ -95,7 +112,8 @@ const reportsService = {
     const rangeEnd = new Date(`${addCalendarDays(to, 1)}T00:00:00+05:00`);
     const [collectedRows, invoicedRows] = await Promise.all([
       prisma.$queryRaw<Array<{ day: string; amount: Prisma.Decimal }>>(Prisma.sql`
-        SELECT timezone('Asia/Karachi', p.payment_date)::date::text AS day, SUM(p.amount) AS amount
+        SELECT timezone('Asia/Karachi', p.payment_date)::date::text AS day,
+               SUM(CASE WHEN p.type::text = 'REFUND' THEN -p.amount ELSE p.amount END) AS amount
         FROM payments p
         INNER JOIN invoices i ON i.id = p.invoice_id
         WHERE p.deleted_at IS NULL
