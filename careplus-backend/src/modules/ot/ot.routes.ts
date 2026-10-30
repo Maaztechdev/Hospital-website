@@ -13,6 +13,7 @@ import { sendSuccess } from "@common/utils/apiResponse";
 import { assertDoctorOwns, assertPatientAccess, getActorDoctorId } from "@common/utils/recordAuthorization";
 import { addIpdChargeInTransaction, reverseIpdLineInTransaction } from "@modules/ipd/ipdBilling.service";
 import { roundMoney } from "@common/utils/money";
+import { logger } from "@config/logger";
 import { HOSPITAL_TIME_ZONE, isFutureSurgeryStart, PAST_SURGERY_START_MESSAGE } from "./ot.time";
 
 // ── Validators ──────────────────────────────────────────────
@@ -635,7 +636,7 @@ export const otService = {
       }
 
       if (!amount || amount.lte(0)) {
-        console.log(`[OT Billing] No OT charge configured or provided for surgery ${surgery.id}; skipping posting.`);
+        logger.debug("No OT charge configured or provided for surgery; skipping posting.");
         return "No OT charge configured; skipped posting";
       }
 
