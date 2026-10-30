@@ -64,7 +64,7 @@ test.describe("Lab & Billing Payment and Void Role Gating", () => {
     const session = await login(request, { email: "labtech@careplus.local", password: "Staff@12345" })
     await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
 
-    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("heading", { name: "Billing & Payments" })).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Void Invoice" })).toHaveCount(0)
   })
@@ -73,7 +73,7 @@ test.describe("Lab & Billing Payment and Void Role Gating", () => {
     const session = await login(request, { email: "reception@careplus.local", password: "Staff@12345" })
     await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
 
-    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("heading", { name: "Billing & Payments" })).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Void Invoice" })).toHaveCount(0)
   })
@@ -82,7 +82,7 @@ test.describe("Lab & Billing Payment and Void Role Gating", () => {
     const session = await login(request, admin)
     await openDashboard(page, session, `/dashboard/lab/${fixture.orderId}`)
 
-    await expect(page.getByText(/Invoice summary/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole("heading", { name: "Billing & Payments" })).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole("button", { name: "Receive Payment" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Void Invoice" })).toBeVisible()
   })
