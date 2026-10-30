@@ -399,6 +399,8 @@ export interface Surgery {
   emergencyOverrideReason?: string | null
   postponeReason?: string | null
   statusEvents?: SurgeryStatusEvent[]
+  admissionId?: string | null
+  otCharge?: number | null
 }
 
 export type AuditActionType = string

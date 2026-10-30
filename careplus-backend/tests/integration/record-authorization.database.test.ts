@@ -63,11 +63,11 @@ describe("Database-backed record authorization", () => {
       await prisma.$executeRaw`
         INSERT INTO appointments (
           id, patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
-          appointment_type, status, priority, source, created_by, created_at, updated_at
+          appointment_type, status, priority, source, gender, created_by, created_at, updated_at
         ) VALUES (
           ${id}, ${patientId}, ${doctorId}, ${department.id}, ${appointmentDate}::date, ${timeSlot}::time, ${tokenNumber},
           'NEW_VISIT'::"AppointmentType", 'CONFIRMED'::"AppointmentStatus", 'ROUTINE'::"Priority", 'WALK_IN'::"AppointmentSource",
-          ${admin.id}, NOW(), NOW()
+          'OTHER'::"Gender", ${admin.id}, NOW(), NOW()
         )
       `;
       return prisma.appointment.findUniqueOrThrow({ where: { id } });
