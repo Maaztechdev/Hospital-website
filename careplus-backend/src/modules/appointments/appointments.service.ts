@@ -1,4 +1,4 @@
-import { Prisma, AppointmentStatus } from "@prisma/client";
+import { Prisma, AppointmentStatus, Gender } from "@prisma/client";
 import { Request } from "express";
 import { randomUUID } from "crypto";
 import { prisma } from "@config/prisma";
@@ -75,6 +75,7 @@ interface PublicAppointmentInput {
   phone: string;
   email?: string;
   age: number;
+  gender: Gender;
   doctorId: string;
   departmentId?: string;
   appointmentDate: string;
@@ -135,7 +136,12 @@ async function getBookedSlots(tx: Prisma.TransactionClient | typeof prisma, doct
     FROM appointments
     WHERE doctor_id = ${doctorId}
       AND appointment_date = ${date}::date
-      AND status <> 'CANCELLED'::"AppointmentStatus"
+      AND status NOT IN (
+        'CANCELLED'::"AppointmentStatus",
+        'COMPLETED'::"AppointmentStatus",
+        'NO_SHOW'::"AppointmentStatus",
+        'EXPIRED'::"AppointmentStatus"
+      )
       ${excludeId ? Prisma.sql`AND id <> ${excludeId}` : Prisma.empty}
   `;
   return new Set(rows.map((row) => row.timeSlot));
@@ -185,29 +191,41 @@ export const appointmentsService = {
         const bookedSlots = await getBookedSlots(tx, input.doctorId, appointmentDate);
         assertSlotIsAvailable(doctor.scheduleJson, appointmentDate, input.timeSlot, bookedSlots);
 
-        const patient = await tx.patient.findFirst({ where: { phone: input.phone, deletedAt: null }, orderBy: { createdAt: "asc" } }) ?? await tx.patient.create({
+        // Find patient by phone AND matching name, or create new patient
+        const existingPatient = await tx.patient.findFirst({
+          where: {
+            phone: input.phone,
+            deletedAt: null,
+            firstName: { equals: firstName, mode: "insensitive" },
+            lastName: { equals: lastName, mode: "insensitive" },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+
+        const patient = existingPatient ?? await tx.patient.create({
           data: {
             mrNumber: await generateMrNumber(tx),
             firstName,
             lastName,
             age: input.age,
-            gender: "OTHER",
+            gender: input.gender,
             phone: input.phone,
             email: input.email,
             createdBy: systemUser.id,
           },
         });
+
         const createdId = randomUUID();
         const nextToken = await generateNextAppointmentToken(tx, input.doctorId, appointmentDate);
         await tx.$executeRaw`
           INSERT INTO appointments (
             id, patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
-            appointment_type, status, source, reason, created_by, created_at, updated_at
+            appointment_type, status, source, reason, gender, created_by, created_at, updated_at
           ) VALUES (
             ${createdId}, ${patient.id}, ${input.doctorId}, ${input.departmentId ?? doctor.departmentId},
             ${appointmentDate}::date, ${input.timeSlot}::time, ${nextToken},
             'NEW_VISIT'::"AppointmentType", ${initialStatus}::"AppointmentStatus", 'WEBSITE'::"AppointmentSource",
-            ${input.reason ?? null}, ${systemUser.id}, NOW(), NOW()
+            ${input.reason ?? null}, ${patient.gender}::"Gender", ${systemUser.id}, NOW(), NOW()
           )
         `;
 
@@ -220,7 +238,23 @@ export const appointmentsService = {
       const [auditAppointment] = await serializeAppointmentDateFields([appointment]);
       await writeAuditLog({ userId: systemUser.id, action: "CREATE", module: "appointments", entityType: "Appointment", entityId: appointment.id, newValues: auditAppointment, req });
       const isConfirmed = appointment.status === "CONFIRMED";
-      await notifyUser({ userId: appointment.doctor.userId, notificationType: isConfirmed ? "APPOINTMENT_CONFIRMED" : "APPOINTMENT_PENDING", title: isConfirmed ? "Appointment confirmed" : "New website appointment", message: `Token #${appointment.tokenNumber} for ${input.appointmentDate} ${input.timeSlot}`, relatedEntityType: "Appointment", relatedEntityId: appointment.id });
+      await notifyUser({
+        userId: appointment.doctor.userId,
+        notificationType: isConfirmed ? "APPOINTMENT_CONFIRMED" : "APPOINTMENT_PENDING",
+        title: isConfirmed ? "Appointment confirmed" : "New website appointment",
+        message: `Token #${appointment.tokenNumber} for ${input.appointmentDate} ${input.timeSlot}`,
+        relatedEntityType: "Appointment",
+        relatedEntityId: appointment.id,
+        variables: {
+          tokenNumber: appointment.tokenNumber,
+          patientName: `${appointment.patient.firstName} ${appointment.patient.lastName}`.trim(),
+          doctorName: appointment.doctor.user?.name ?? appointment.doctor.specialization,
+          appointmentDate: input.appointmentDate,
+          timeSlot: input.timeSlot,
+          date: input.appointmentDate,
+          time: input.timeSlot,
+        },
+      });
       return appointment;
     } catch (err) {
       if (isAppointmentUniqueConflict(err)) {
@@ -331,13 +365,13 @@ export const appointmentsService = {
         await tx.$executeRaw`
           INSERT INTO appointments (
             id, patient_id, doctor_id, department_id, appointment_date, time_slot, token_number,
-            appointment_type, status, priority, source, reason, notes, created_by, approved_by, created_at, updated_at
+            appointment_type, status, priority, source, reason, notes, gender, created_by, approved_by, created_at, updated_at
           ) VALUES (
             ${appointmentId}, ${input.patientId}, ${input.doctorId}, ${input.departmentId ?? null},
             ${date}::date, ${input.timeSlot}::time, ${nextToken},
             ${input.appointmentType}::"AppointmentType", ${initialStatus}::"AppointmentStatus",
             ${(input.priority ?? "ROUTINE")}::"Priority", ${(input.source ?? "WALK_IN")}::"AppointmentSource",
-            ${input.reason ?? null}, ${input.notes ?? null}, ${actorId}, ${initialStatus === "CONFIRMED" ? actorId : null}, NOW(), NOW()
+            ${input.reason ?? null}, ${input.notes ?? null}, ${patient.gender}::"Gender", ${actorId}, ${initialStatus === "CONFIRMED" ? actorId : null}, NOW(), NOW()
           )
         `;
 
@@ -356,6 +390,15 @@ export const appointmentsService = {
         message: `Token #${appointment.tokenNumber} for ${input.appointmentDate} ${input.timeSlot}`,
         relatedEntityType: "Appointment",
         relatedEntityId: appointment.id,
+        variables: {
+          tokenNumber: appointment.tokenNumber,
+          patientName: `${appointment.patient.firstName} ${appointment.patient.lastName}`.trim(),
+          doctorName: appointment.doctor.user?.name ?? doctor.specialization,
+          appointmentDate: input.appointmentDate,
+          timeSlot: input.timeSlot,
+          date: input.appointmentDate,
+          time: input.timeSlot,
+        },
       });
       return appointment;
     } catch (err) {
@@ -374,7 +417,10 @@ export const appointmentsService = {
     req?: Request,
     action?: AppointmentAction
   ) {
-    const appt = await prisma.appointment.findUnique({ where: { id }, include: { doctor: true } });
+    const appt = await prisma.appointment.findUnique({
+      where: { id },
+      include: { doctor: { include: { user: true } }, patient: true },
+    });
     if (!appt) throw new NotFoundError("Appointment not found");
     await assertDoctorOwns(actor, appt.doctorId);
     if (action) assertAppointmentActionAllowed(appt.status, action);
@@ -407,6 +453,15 @@ export const appointmentsService = {
         message: `Token #${appt.tokenNumber} confirmed for ${dateFields.appointmentDate}`,
         relatedEntityType: "Appointment",
         relatedEntityId: id,
+        variables: {
+          tokenNumber: appt.tokenNumber,
+          patientName: `${appt.patient.firstName} ${appt.patient.lastName}`.trim(),
+          doctorName: appt.doctor.user?.name ?? appt.doctor.specialization,
+          appointmentDate: dateFields.appointmentDate,
+          timeSlot: appt.timeSlot,
+          date: dateFields.appointmentDate,
+          time: appt.timeSlot,
+        },
       });
     }
 
@@ -550,7 +605,7 @@ export const appointmentsService = {
           doctorId,
           status: "CONFIRMED",
         },
-        orderBy: [{ priority: "desc" }, { tokenNumber: "asc" }],
+        orderBy: { tokenNumber: "asc" },
       });
       if (!next) return null;
 

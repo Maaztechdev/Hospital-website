@@ -70,6 +70,7 @@ describe("GET /api/v1/patients regression test (AppointmentStatus enum & lastVis
           timeSlot: new Date("1970-01-01T10:00:00.000Z"),
           tokenNumber: 1,
           appointmentType: "NEW_VISIT",
+          gender: patient.gender,
           status: "COMPLETED",
           priority: "ROUTINE",
           createdBy: admin.id,

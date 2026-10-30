@@ -161,9 +161,10 @@ export const patientsService = {
           },
         },
         prescriptions: {
-          where: { deletedAt: null, status: { in: ["SIGNED", "COMPLETED"] } },
+          where: { deletedAt: null },
           orderBy: [{ signedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
           include: {
+            doctor: { select: { user: { select: { name: true } } } },
             items: {
               select: {
                 id: true, medicineId: true, medicineName: true, dosage: true,
@@ -321,6 +322,7 @@ export const patientsService = {
         signed: currentPrescription.status === "SIGNED" || currentPrescription.status === "COMPLETED",
         medicines: mapMedicine(currentPrescription),
       } : null,
+      prescriptions: patient.prescriptions,
       previouslyPrescribedMedicines: [...previouslyPrescribed.values()],
       vitals: consultationVitals.slice(0, 5),
       labResults,
@@ -408,6 +410,15 @@ export const patientsService = {
             ultrasoundOrders: { select: { examType: true } },
           },
         },
+        prescriptions: {
+          where: { deletedAt: null },
+          orderBy: { createdAt: "desc" },
+          include: {
+            items: true,
+            doctor: { include: { user: { select: { name: true } }, department: { select: { name: true } } } },
+            consultation: { select: { followUpDate: true, followUpInstructions: true, appointment: { select: { appointmentDate: true, tokenNumber: true } } } },
+          },
+        },
         labOrders: {
           orderBy: { orderedAt: "desc" },
           include: {
@@ -440,7 +451,11 @@ export const patientsService = {
         ledgerEntries: { orderBy: { createdAt: "desc" } },
         surgeries: {
           orderBy: { scheduledStart: "desc" },
-          include: { surgeon: { include: { user: { select: { name: true } } } }, otRoom: true },
+          include: {
+            patient: { select: { mrNumber: true, firstName: true, lastName: true } },
+            surgeon: { include: { user: { select: { name: true } } } },
+            otRoom: true,
+          },
         },
       },
     });
@@ -479,6 +494,7 @@ export const patientsService = {
     const {
       appointments,
       consultations,
+      prescriptions,
       labOrders,
       ultrasoundOrders,
       invoices,
@@ -490,6 +506,7 @@ export const patientsService = {
     return {
       patient: patientData,
       consultations,
+      prescriptions,
       labOrders,
       ultrasoundOrders,
       invoices,

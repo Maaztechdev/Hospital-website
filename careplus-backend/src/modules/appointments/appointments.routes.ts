@@ -6,6 +6,7 @@ import { appointmentsController } from "./appointments.controller";
 import { prisma } from "@config/prisma";
 import { asyncHandler } from "@common/utils/asyncHandler";
 import { sendSuccess } from "@common/utils/apiResponse";
+import { BadRequestError } from "@common/errors/AppError";
 import {
   cancelSchema,
   createAppointmentSchema,
@@ -37,7 +38,18 @@ router.get("/public/doctors", asyncHandler(async (_req, res) => {
 }));
 
 router.get("/public/doctors/:doctorId/slots", appointmentsController.getAvailableSlots);
-router.post("/public", validate({ body: publicAppointmentSchema }), appointmentsController.createPublic);
+router.post(
+  "/public",
+  (req, _res, next) => {
+    if (req.body?.gender == null || req.body.gender === "") {
+      next(new BadRequestError("Gender is required", { gender: ["Select your gender"] }));
+      return;
+    }
+    next();
+  },
+  validate({ body: publicAppointmentSchema }),
+  appointmentsController.createPublic
+);
 
 router.use(authenticate);
 

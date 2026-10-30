@@ -80,6 +80,7 @@ describe("appointment date-only persistence", () => {
         WHERE id = ${created.id}
       `;
       expect(databaseRecord).toEqual({ appointmentDate: APPOINTMENT_DATE, timeSlot: TIME_SLOT });
+      expect(created.gender).toBe(patient.gender);
     } finally {
       if (appointmentId) {
         await prisma.auditLog.deleteMany({ where: { entityType: "Appointment", entityId: appointmentId } });

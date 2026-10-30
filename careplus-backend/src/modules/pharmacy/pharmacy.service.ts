@@ -1135,6 +1135,11 @@ export const pharmacyService = {
           message: `Sale loss of PKR ${saleLoss.toFixed(2)} reached the configured alert threshold.`,
           relatedEntityType: "PharmacySale",
           relatedEntityId: saleId,
+          variables: {
+            saleLoss: saleLoss.toFixed(2),
+            threshold: lossAlertThreshold,
+            saleId,
+          },
         }, tx);
       }
       const totalAmount = Math.round((subtotal - discountAmount + input.tax) * 100) / 100;
@@ -1539,7 +1544,7 @@ export const pharmacyService = {
     return sale.invoice;
   },
 
-  async getPharmacyInvoice(actor: AccessTokenPayload, invoiceId: string, req?: Request) {
+  async getPharmacyInvoice(actor: AccessTokenPayload, invoiceId: string, _req?: Request) {
     const invoice = await prisma.invoice.findUnique({
       where: { id: invoiceId },
       include: {
@@ -1570,8 +1575,35 @@ export const pharmacyService = {
     });
     const dispensedByIds = [...new Set(movementActors.map((movement) => movement.createdBy))];
     const dispensedBy = await prisma.user.findMany({ where: { id: { in: dispensedByIds } }, select: { id: true, name: true } });
-    await writeAuditLog({ userId: actor.sub, action: "VIEW", module: "pharmacy", entityType: "Invoice", entityId: invoiceId, req });
-    return { ...invoice, pharmacySale: { ...invoice.pharmacySale, dispensedBy } };
+
+    let prescription = null;
+    const rxPayment = invoice.payments.find((p) => p.notes && p.notes.includes("prescription"));
+    if (rxPayment?.notes) {
+      const match = rxPayment.notes.match(/prescription\s+([a-zA-Z0-9_-]+)/i);
+      if (match?.[1]) {
+        prescription = await prisma.prescription.findUnique({
+          where: { id: match[1] },
+          select: { id: true, visitNumber: true, createdAt: true },
+        });
+      }
+    }
+    if (!prescription) {
+      const move = await prisma.stockMovement.findFirst({
+        where: { referenceType: "pharmacy_sale", referenceId: invoice.pharmacySale.id, reason: { contains: "Prescription" } },
+        select: { reason: true },
+      });
+      if (move?.reason) {
+        const match = move.reason.match(/prescription\s+([a-zA-Z0-9_-]+)/i);
+        if (match?.[1]) {
+          prescription = await prisma.prescription.findUnique({
+            where: { id: match[1] },
+            select: { id: true, visitNumber: true, createdAt: true },
+          });
+        }
+      }
+    }
+
+    return { ...invoice, prescription, pharmacySale: { ...invoice.pharmacySale, dispensedBy, prescription } };
   },
 
   async voidSale(actor: AccessTokenPayload, invoiceId: string, reason: string, req?: Request) {
@@ -1938,6 +1970,12 @@ export const pharmacyService = {
         message: `${batch.medicine.name} (batch ${batch.batchNumber}) is at or below reorder level (${batch.stockQuantity}/${batch.reorderLevel})`,
         relatedEntityType: "MedicineBatch",
         relatedEntityId: batch.id,
+        variables: {
+          medicineName: batch.medicine.name,
+          batchNumber: batch.batchNumber,
+          stockQuantity: batch.stockQuantity,
+          reorderLevel: batch.reorderLevel,
+        },
       });
     }
   },

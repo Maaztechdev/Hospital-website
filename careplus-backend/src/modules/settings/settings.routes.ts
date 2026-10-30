@@ -16,6 +16,8 @@ import { savePrivateUpload } from "@common/utils/privateFiles";
 import { assertDoctorOwns } from "@common/utils/recordAuthorization";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "@common/errors/AppError";
 import { DepartmentStatus, NotificationType, Role } from "@prisma/client";
+import { invalidateRolePermissionsCache } from "@common/services/rolePermissions.service";
+import { invalidateNotificationTemplatesCache } from "@common/utils/notify";
 
 const keyParamSchema = z.object({ key: z.string().min(1) });
 const currencies = ["PKR", "USD", "AED", "SAR", "GBP", "EUR"] as const;
@@ -187,13 +189,14 @@ router.delete("/medicine-categories/:id", requireRole(["ADMIN"]), validate({ par
   sendSuccess(res, 200, { data: null, message: "Medicine category deleted" });
 }));
 
-router.get("/role-permissions", requireRole(["ADMIN"]), asyncHandler(async (_req: Request, res: Response) => {
+router.get("/role-permissions", asyncHandler(async (_req: Request, res: Response) => {
   const permissions = await prisma.rolePermission.findMany({ orderBy: [{ role: "asc" }, { module: "asc" }] });
   sendSuccess(res, 200, { data: permissions });
 }));
 router.put("/role-permissions", requireRole(["ADMIN"]), validate({ body: rolePermissionSchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
   const permission = await prisma.rolePermission.upsert({ where: { role_module: { role: req.body.role, module: req.body.module } }, create: req.body, update: { allowedActions: req.body.allowedActions } });
+  invalidateRolePermissionsCache();
   await writeAuditLog({ userId: req.user.sub, action: "UPDATE", module: "settings", entityType: "RolePermission", entityId: permission.id, newValues: permission, req });
   sendSuccess(res, 200, { data: permission, message: "Role permission updated" });
 }));
@@ -206,6 +209,7 @@ router.get("/notification-templates", requireRole(["ADMIN"]), asyncHandler(async
 router.post("/notification-templates", requireRole(["ADMIN"]), validate({ body: notificationTemplateSchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
   const template = await prisma.notificationTemplate.create({ data: req.body });
+  invalidateNotificationTemplatesCache();
   await writeAuditLog({ userId: req.user.sub, action: "CREATE", module: "settings", entityType: "NotificationTemplate", entityId: template.id, newValues: template, req });
   sendSuccess(res, 201, { data: template, message: "Notification template created" });
 }));
@@ -213,6 +217,7 @@ router.post("/notification-templates", requireRole(["ADMIN"]), validate({ body: 
 router.put("/notification-templates/:id", requireRole(["ADMIN"]), validate({ params: notificationTemplateIdSchema, body: notificationTemplateSchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
   const template = await prisma.notificationTemplate.update({ where: { id: req.params.id }, data: req.body }).catch(() => { throw new NotFoundError("Notification template not found"); });
+  invalidateNotificationTemplatesCache();
   await writeAuditLog({ userId: req.user.sub, action: "UPDATE", module: "settings", entityType: "NotificationTemplate", entityId: template.id, newValues: template, req });
   sendSuccess(res, 200, { data: template, message: "Notification template updated" });
 }));
@@ -220,6 +225,7 @@ router.put("/notification-templates/:id", requireRole(["ADMIN"]), validate({ par
 router.delete("/notification-templates/:id", requireRole(["ADMIN"]), validate({ params: notificationTemplateIdSchema }), asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new UnauthorizedError();
   const template = await prisma.notificationTemplate.delete({ where: { id: req.params.id } }).catch(() => { throw new NotFoundError("Notification template not found"); });
+  invalidateNotificationTemplatesCache();
   await writeAuditLog({ userId: req.user.sub, action: "DELETE", module: "settings", entityType: "NotificationTemplate", entityId: template.id, oldValues: template, req });
   sendSuccess(res, 200, { data: null, message: "Notification template deleted" });
 }));

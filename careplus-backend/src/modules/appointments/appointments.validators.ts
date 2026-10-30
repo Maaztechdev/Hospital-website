@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppointmentType, AppointmentSource, Priority } from "@prisma/client";
+import { AppointmentType, AppointmentSource, Priority, Gender } from "@prisma/client";
 import { ageSchema } from "@modules/patients/patients.validators";
 
 export const createAppointmentSchema = z.object({
@@ -20,6 +20,7 @@ export const publicAppointmentSchema = z.object({
   phone: z.string().trim().regex(/^\+?[0-9][0-9\s-]{6,18}$/, "Enter a valid phone number"),
   email: z.string().email().optional(),
   age: ageSchema,
+  gender: z.nativeEnum(Gender),
   doctorId: z.string().uuid(),
   departmentId: z.string().uuid(),
   appointmentDate: z.string().date(),

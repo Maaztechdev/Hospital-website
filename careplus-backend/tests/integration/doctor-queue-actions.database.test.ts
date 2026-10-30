@@ -2,7 +2,7 @@ import request from "supertest";
 import argon2 from "argon2";
 import { createApp } from "../../src/app";
 import { prisma } from "@config/prisma";
-import { getDateKeyInTimeZone } from "../../src/modules/appointments/appointments.service";
+import { appointmentsService, getDateKeyInTimeZone } from "../../src/modules/appointments/appointments.service";
 
 const app = createApp();
 const password = "DoctorAction@12345";
@@ -30,6 +30,7 @@ describe("Doctor queue actions (no-show & requeue)", () => {
   let doctorBToken: string;
   let nurseToken: string;
   const createdAppointmentIds: string[] = [];
+  let nextFixtureSlot = 0;
 
   beforeAll(async () => {
     department = await prisma.department.create({ data: { name: `Dept QA ${suffix}` } });
@@ -43,7 +44,7 @@ describe("Doctor queue actions (no-show & requeue)", () => {
     ]);
 
     [doctorA, doctorB] = await Promise.all([
-      prisma.doctor.create({ data: { userId: doctorAUser.id, departmentId: department.id, consultationFee: 1000 } }),
+      prisma.doctor.create({ data: { userId: doctorAUser.id, departmentId: department.id, consultationFee: 1000, scheduleJson: { slotsPerDay: ["09:00"] } } }),
       prisma.doctor.create({ data: { userId: doctorBUser.id, departmentId: department.id, consultationFee: 1000 } }),
     ]);
 
@@ -65,7 +66,9 @@ describe("Doctor queue actions (no-show & requeue)", () => {
   afterAll(async () => {
     if (createdAppointmentIds.length > 0) {
       await prisma.auditLog.deleteMany({ where: { entityType: "Appointment", entityId: { in: createdAppointmentIds } } });
+      await prisma.notification.deleteMany({ where: { relatedEntityId: { in: createdAppointmentIds } } });
       await prisma.appointment.deleteMany({ where: { id: { in: createdAppointmentIds } } });
+      await prisma.appointmentTokenSequence.deleteMany({ where: { doctorId: doctorA.id } });
     }
     await prisma.patient.deleteMany({ where: { id: { in: [patientA.id, patientB.id] } } });
     await prisma.doctor.deleteMany({ where: { id: { in: [doctorA.id, doctorB.id] } } });
@@ -75,14 +78,16 @@ describe("Doctor queue actions (no-show & requeue)", () => {
 
   async function createAppointment(doctorId: string, patientId: string, status: "CONFIRMED" | "WAITING" | "IN_CONSULTATION") {
     const today = getDateKeyInTimeZone(new Date());
+    const slotMinutes = 9 * 60 + nextFixtureSlot++;
     const appt = await prisma.appointment.create({
       data: {
         patientId,
         doctorId,
         appointmentDate: new Date(`${today}T00:00:00.000Z`),
-        timeSlot: new Date("1970-01-01T11:00:00.000Z"),
+        timeSlot: new Date(Date.UTC(1970, 0, 1, Math.floor(slotMinutes / 60), slotMinutes % 60)),
         tokenNumber: Math.floor(Math.random() * 900) + 100,
         appointmentType: "CONSULTATION",
+        gender: patientId === patientA.id ? patientA.gender : patientB.gender,
         status,
         waitingSince: status === "WAITING" ? new Date() : null,
         createdBy: adminUser.id,
@@ -91,6 +96,27 @@ describe("Doctor queue actions (no-show & requeue)", () => {
     createdAppointmentIds.push(appt.id);
     return appt;
   }
+
+  it("derives appointment gender from the existing patient record", async () => {
+    const appointmentDate = new Date(`${getDateKeyInTimeZone(new Date())}T00:00:00.000Z`);
+    appointmentDate.setUTCDate(appointmentDate.getUTCDate() + 2);
+    const date = appointmentDate.toISOString().slice(0, 10);
+    const created = await appointmentsService.create(
+      { sub: adminUser.id, role: "ADMIN", email: adminUser.email },
+      {
+        patientId: patientA.id,
+        doctorId: doctorA.id,
+        departmentId: department.id,
+        appointmentDate: date,
+        timeSlot: "09:00",
+        appointmentType: "CONSULTATION",
+      }
+    );
+
+    expect(created.gender).toBe(patientA.gender);
+    createdAppointmentIds.push(created.id);
+    await expect(prisma.patient.findUniqueOrThrow({ where: { id: patientA.id } })).resolves.toMatchObject({ gender: patientA.gender });
+  });
 
   it("fails when doctor tries to mark no-show or requeue another doctor's patient (403)", async () => {
     // Appointment belongs to Doctor B, status WAITING
