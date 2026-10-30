@@ -20,7 +20,7 @@ test("clinical dashboards avoid page-level horizontal overflow at desktop, table
   for (const path of pages) {
     await openDashboard(page, session, path)
     if (path === "/dashboard/doctor") {
-      await page.getByRole("heading", { name: "Doctor Dashboard" }).waitFor({ state: "visible", timeout: 15_000 })
+      await page.getByRole("heading", { name: /Welcome back/i }).waitFor({ state: "visible", timeout: 15_000 })
     } else if (path === "/dashboard/appointments") {
       await page.getByRole("heading", { name: "Appointments" }).first().waitFor({ state: "visible", timeout: 15_000 })
     } else if (path.includes("/consultation/")) {
