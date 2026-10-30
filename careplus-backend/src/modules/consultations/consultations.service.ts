@@ -148,7 +148,10 @@ export const consultationsService = {
   async getById(actor: AccessTokenPayload, id: string) {
     const consultation = await prisma.consultation.findUnique({
       where: { id },
-      include: { prescriptions: { include: { items: true } } },
+      include: {
+        prescriptions: { include: { items: true } },
+        addenda: { include: { author: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+      },
     });
     if (!consultation) throw new NotFoundError("Consultation not found");
     await assertDoctorOwns(actor, consultation.doctorId);
@@ -164,6 +167,7 @@ export const consultationsService = {
     findings?: string;
     clinicalNotes?: string;
     followUpDate?: string;
+    followUpInstructions?: string;
     referral?: string;
   }, req?: Request) {
     const appointment = await prisma.appointment.findUnique({
@@ -188,6 +192,7 @@ export const consultationsService = {
         findings: input.findings,
         clinicalNotes: input.clinicalNotes,
         followUpDate: input.followUpDate ? new Date(input.followUpDate) : undefined,
+        followUpInstructions: input.followUpInstructions,
         referral: input.referral,
       },
     });
@@ -212,6 +217,7 @@ export const consultationsService = {
     findings?: string;
     clinicalNotes?: string;
     followUpDate?: string;
+    followUpInstructions?: string;
     referral?: string;
   }, req?: Request) {
     const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } } });
@@ -231,6 +237,7 @@ export const consultationsService = {
       findings: input.findings,
       clinicalNotes: input.clinicalNotes,
       followUpDate: input.followUpDate ? new Date(input.followUpDate) : undefined,
+      followUpInstructions: input.followUpInstructions,
       referral: input.referral,
       ...vitalsColumns(input.vitals, existing.patient.age, existing.patient.dateOfBirth),
     };
