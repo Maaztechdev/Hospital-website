@@ -47,7 +47,7 @@ export function bedRentAccrualDates(
   const admissionDay = dateKeyInTimezone(admittedAt, timezone);
   const finalDay = dateKeyInTimezone(upTo, timezone);
   const dates = [{ dayIndex: 1, serviceDate: admissionDay, accruedAt: admittedAt }];
-  for (let day = addDateKey(admissionDay, 1); day <= finalDay; day = addDateKey(day, 1)) {
+  for (let day = admissionDay; day <= finalDay; day = addDateKey(day, 1)) {
     const accruedAt = localDateTimeToUtc(day, cutoffTime, timezone);
     if (accruedAt > admittedAt && accruedAt <= upTo) {
       dates.push({ dayIndex: dates.length + 1, serviceDate: day, accruedAt });
