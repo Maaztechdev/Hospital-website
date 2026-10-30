@@ -19,7 +19,7 @@ test("clinical dashboards avoid page-level horizontal overflow at desktop, table
 
   for (const path of pages) {
     await openDashboard(page, session, path)
-    await page.waitForLoadState("networkidle")
+    await page.locator("#root > *").first().waitFor({ state: "visible", timeout: 15_000 })
     for (const viewport of viewports) {
       await page.setViewportSize(viewport)
       await page.waitForLoadState("domcontentloaded")
