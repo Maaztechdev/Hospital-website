@@ -673,13 +673,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshDashboardData])
 
-  // Visibility-aware background polling (every 8s) to keep active panels in sync across users
+  // Background polling (every 4s) to keep active panels in sync across users/monitors
   React.useEffect(() => {
     const interval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible" && getAccessToken()) {
+      if (typeof document !== "undefined" && getAccessToken()) {
         void refreshDashboardData({ silent: true })
       }
-    }, 8000)
+    }, 4000)
     return () => window.clearInterval(interval)
   }, [refreshDashboardData])
 

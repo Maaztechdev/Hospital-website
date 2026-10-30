@@ -178,7 +178,19 @@ export const consultationsService = {
     await assertDoctorOwns(actor, appointment.doctorId);
 
     const existing = await prisma.consultation.findUnique({ where: { appointmentId: input.appointmentId } });
-    if (existing) throw new ConflictError("A consultation already exists for this appointment");
+    if (existing) {
+      if (existing.prescriptionStatus === "DRAFT") {
+        const updated = await this.update(actor, existing.id, input, req);
+        if (appointment.status === "CONFIRMED" || appointment.status === "WAITING") {
+          await prisma.appointment.update({
+            where: { id: appointment.id },
+            data: { status: "IN_CONSULTATION" },
+          });
+        }
+        return updated;
+      }
+      throw new ConflictError("A consultation already exists for this appointment");
+    }
 
     const consultation = await prisma.consultation.create({
       data: {

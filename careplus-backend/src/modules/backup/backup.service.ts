@@ -129,10 +129,10 @@ async function countFilesInDir(dirPath: string): Promise<number> {
 function cleanDatabaseUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
-    parsed.searchParams.delete("schema");
+    parsed.search = "";
     return parsed.toString();
   } catch {
-    return rawUrl.replace(/\?schema=[^&]+/, "").replace(/\?$/, "");
+    return rawUrl.split("?")[0];
   }
 }
 

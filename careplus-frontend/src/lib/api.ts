@@ -52,7 +52,7 @@ function notifySessionListeners() {
 }
 
 export function getAccessToken() {
-  return sessionStorage.getItem(ACCESS_TOKEN_KEY)
+  return sessionStorage.getItem(ACCESS_TOKEN_KEY) || localStorage.getItem(ACCESS_TOKEN_KEY)
 }
 
 export function getAccessTokenExpiration(): number | null {
@@ -74,7 +74,7 @@ export function getSessionVersion() {
 }
 
 function getRefreshToken() {
-  return sessionStorage.getItem(REFRESH_TOKEN_KEY)
+  return sessionStorage.getItem(REFRESH_TOKEN_KEY) || localStorage.getItem(REFRESH_TOKEN_KEY)
 }
 
 export function setSession(tokens: TokenResponse) {
@@ -82,6 +82,8 @@ export function setSession(tokens: TokenResponse) {
   refreshRequest = null
   sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
   sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
+  localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
   notifySessionListeners()
 }
 
@@ -90,12 +92,16 @@ export function clearSession() {
   refreshRequest = null
   sessionStorage.removeItem(ACCESS_TOKEN_KEY)
   sessionStorage.removeItem(REFRESH_TOKEN_KEY)
+  localStorage.removeItem(ACCESS_TOKEN_KEY)
+  localStorage.removeItem(REFRESH_TOKEN_KEY)
   notifySessionListeners()
 }
 
 function storeRefreshedSession(tokens: TokenResponse) {
   sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
   sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
+  localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
 }
 
 function tokenNeedsRefresh(token: string) {
@@ -2523,7 +2529,7 @@ export function toAppointment(appointment: ApiAppointment): Appointment {
     doctorId: appointment.doctor.id,
     doctorName: appointment.doctor.user.name,
     department: appointment.doctor.department?.name ?? "General Medicine",
-    date: appointment.appointmentDate,
+    date: appointment.appointmentDate ? appointment.appointmentDate.slice(0, 10) : "",
     time: appointment.timeSlot,
     type: typeMap[appointment.appointmentType] ?? "Consultation",
     status: statusMap[appointment.status] ?? "Pending Approval",

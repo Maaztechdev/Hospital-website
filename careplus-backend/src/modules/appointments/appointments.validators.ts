@@ -13,6 +13,9 @@ export const createAppointmentSchema = z.object({
   source: z.nativeEnum(AppointmentSource).optional(),
   reason: z.string().max(1000).optional(),
   notes: z.string().max(1000).optional(),
+  generateInvoice: z.boolean().optional(),
+  feePaid: z.boolean().optional(),
+  paymentMethod: z.enum(["CASH", "CARD", "BANK_TRANSFER", "MOBILE_WALLET", "ONLINE"]).optional(),
 });
 
 export const publicAppointmentSchema = z.object({

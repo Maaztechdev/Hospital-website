@@ -325,7 +325,7 @@ router.get("/orders", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHN
 router.get("/orders/:id", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST", "NURSE"]), validate({ params: idParamSchema }), labController.getById);
 router.post("/orders", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST"]), validate({ body: createLabOrderSchema }), labController.createOrder);
 router.post("/orders/packages", requireRole(["ADMIN", "DOCTOR", "RECEPTIONIST"]), validate({ body: createLabPackageOrderSchema }), labController.createPackageOrder);
-router.post("/orders/:id/invoice", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST"]), validate({ params: idParamSchema }), labController.generateOrderInvoice);
+router.post("/orders/:id/invoice", requireRole(["ADMIN", "BILLING_MANAGER", "RECEPTIONIST", "LAB_TECHNICIAN", "PATHOLOGIST"]), validate({ params: idParamSchema }), labController.generateOrderInvoice);
 router.patch(
   "/orders/:id/sample-status",
   requireRole(["ADMIN", "LAB_TECHNICIAN"]),

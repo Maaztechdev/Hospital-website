@@ -139,7 +139,7 @@ export const patientsService = {
         notes: true,
         consultations: {
           orderBy: [{ appointment: { appointmentDate: "desc" } }, { createdAt: "desc" }],
-          take: 10,
+          take: 50,
           select: {
             id: true,
             diagnosis: true,
@@ -176,7 +176,7 @@ export const patientsService = {
         },
         labOrders: {
           orderBy: { orderedAt: "desc" },
-          take: 5,
+          take: 50,
           include: {
             test: { select: { testName: true } },
             results: {
@@ -188,12 +188,12 @@ export const patientsService = {
         },
         ultrasoundOrders: {
           orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
-          take: 3,
+          take: 50,
           select: { id: true, examType: true, status: true, createdAt: true, completedAt: true, impression: true, findings: true },
         },
         ultrasoundReports: {
           orderBy: { createdAt: "desc" },
-          take: 3,
+          take: 50,
           select: { id: true, examinationType: true, status: true, createdAt: true, completedAt: true, conclusion: true },
         },
         admissions: {
@@ -649,20 +649,42 @@ export const patientsService = {
       ? `${phone.slice(0, 4)}-${phone.slice(4)}`
       : phone;
     const address = input.address?.trim();
-    // Duplicate detection by phone + CNIC
+    // Duplicate detection by phone OR CNIC
     if (!input.force) {
-      const duplicate = await prisma.patient.findFirst({
-        where: {
-          deletedAt: null,
-          phone: { in: [...new Set([phone, formattedPhone])] },
-          ...(input.cnic ? { cnic: input.cnic } : {}),
-        },
-      });
-      if (duplicate) {
-        throw new ConflictError(
-          "A patient with this phone/CNIC already exists. Pass force=true to create anyway.",
-          { existingPatientId: duplicate.id, existingMrNumber: duplicate.mrNumber }
-        );
+      const cnicRaw = input.cnic ? input.cnic.replace(/\D/g, "") : null;
+      const cnicFormatted = cnicRaw && cnicRaw.length === 13
+        ? `${cnicRaw.slice(0, 5)}-${cnicRaw.slice(5, 12)}-${cnicRaw.slice(12)}`
+        : input.cnic;
+
+      const duplicateConditions: Prisma.PatientWhereInput[] = [];
+      const phoneCandidates = [...new Set([phone, formattedPhone])].filter(Boolean);
+      if (phoneCandidates.length > 0) {
+        duplicateConditions.push({ phone: { in: phoneCandidates } });
+      }
+      if (cnicRaw || input.cnic) {
+        const cnicCandidates = [...new Set([input.cnic, cnicRaw, cnicFormatted].filter(Boolean))] as string[];
+        duplicateConditions.push({ cnic: { in: cnicCandidates } });
+      }
+
+      if (duplicateConditions.length > 0) {
+        const duplicate = await prisma.patient.findFirst({
+          where: {
+            deletedAt: null,
+            OR: duplicateConditions,
+          },
+        });
+        if (duplicate) {
+          const isCnicMatch = Boolean((cnicRaw || input.cnic) && duplicate.cnic && (
+            duplicate.cnic === input.cnic || duplicate.cnic.replace(/\D/g, "") === cnicRaw
+          ));
+          const reason = isCnicMatch
+            ? `A patient with CNIC ${input.cnic} is already registered under MR: ${duplicate.mrNumber} (${duplicate.firstName} ${duplicate.lastName}).`
+            : `A patient with phone ${input.phone} already exists (MR: ${duplicate.mrNumber}). Pass force=true to create anyway.`;
+          throw new ConflictError(
+            reason,
+            { existingPatientId: duplicate.id, existingMrNumber: duplicate.mrNumber }
+          );
+        }
       }
     }
 

@@ -39,7 +39,7 @@ export default function DoctorDashboard() {
 
   useEffect(() => {
     void refreshAppointments()
-    const interval = window.setInterval(() => { void refreshAppointments() }, 15_000)
+    const interval = window.setInterval(() => { void refreshAppointments() }, 4000)
     const handleInvalidation = () => {
       void refreshAppointments()
       void loadAdmittedPatients()
@@ -68,8 +68,8 @@ export default function DoctorDashboard() {
     }
   }
 
-  const today = getHospitalDateKey()
-  const todays = appointments.filter((a) => a.date === today)
+  const today = params.get("date") ?? getHospitalDateKey()
+  const todays = appointments.filter((a) => (a.date ? a.date.slice(0, 10) : "") === today)
   const waiting = todays.filter((a) => a.status === "Waiting")
   const completed = todays.filter((a) => a.status === "Done")
   const pendingLabs = labOrders.filter((l) => l.status !== "Verified")

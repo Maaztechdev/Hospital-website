@@ -925,8 +925,9 @@ export const pharmacyService = {
           throw new BadRequestError("This prescription has no catalog medicines available for automatic dispensing.");
         }
         const requested = new Map(input.items.map((item) => [item.prescriptionItemId, item.quantity]));
-        if (requested.size !== catalogItems.length || catalogItems.some((item) => !requested.has(item.id))) {
-          throw new BadRequestError("Specify a quantity for every catalog medicine on this prescription.");
+        const itemsToDispense = catalogItems.filter((item) => (requested.get(item.id) ?? 0) > 0);
+        if (itemsToDispense.length === 0) {
+          throw new BadRequestError("At least one medicine must have a quantity greater than zero to dispense.");
         }
 
         const statusChanged = await tx.prescription.updateMany({
@@ -945,7 +946,7 @@ export const pharmacyService = {
           subtotal: number;
           description: string;
         }> = [];
-        for (const item of catalogItems) {
+        for (const item of itemsToDispense) {
           const quantity = requested.get(item.id)!;
           const movements = await deductStockFefo(tx, item.medicineId!, quantity, "pharmacy_sale", saleId, actor.sub);
           const updatedItem = await tx.prescriptionItem.update({ where: { id: item.id }, data: { quantityDispensed: { increment: quantity } } });

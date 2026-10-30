@@ -26,7 +26,7 @@ export default function OPDQueue() {
 
   React.useEffect(() => {
     void loadQueue()
-    const t = setInterval(() => { void loadQueue(); forceTick((n) => n + 1) }, 10000)
+    const t = setInterval(() => { void loadQueue(); forceTick((n) => n + 1) }, 4000)
     return () => clearInterval(t)
   }, [loadQueue])
 

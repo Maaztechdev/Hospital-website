@@ -17,8 +17,8 @@ build/
 *.log
 logs/
 
-# Coverage and Test Results
-coverage/
+qa-evidence/
+
 test-results/
 playwright-report/
 

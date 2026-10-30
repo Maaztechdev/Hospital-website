@@ -440,9 +440,16 @@ export const wardsService = {
     let ipdInvoice = await prisma.invoice.findUnique({ where: { admissionId }, select: { id: true, balanceAmount: true } });
     if (ipdInvoice) {
       await ensureBedRentLines(admissionId, dischargeDate);
-      ipdInvoice = await prisma.invoice.findUnique({ where: { admissionId }, select: { id: true, balanceAmount: true } });
     }
-    const outstandingBalance = Number(ipdInvoice?.balanceAmount ?? 0);
+    const unpaidInvoices = await prisma.invoice.findMany({
+      where: {
+        patientId: admission.patientId,
+        status: { not: "VOID" },
+        balanceAmount: { gt: 0 },
+      },
+      select: { id: true, balanceAmount: true, department: true },
+    });
+    const outstandingBalance = unpaidInvoices.reduce((sum, inv) => sum + Number(inv.balanceAmount), 0);
     if (outstandingBalance > 0 && !input.confirmUnpaidBalance) {
       throw new ConflictError("An unpaid balance remains. Confirm discharge with the balance pending.");
     }

@@ -1145,7 +1145,7 @@ export const labService = {
       });
       await writeAuditLog({ userId: actor.sub, action: "STATUS_CHANGE", module: "lab", entityType: "LabOrder", entityId: id, oldValues: { status: current.status }, newValues: { status: updated.status }, req }, tx);
       return updated;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
   },
 
   async rejectSample(

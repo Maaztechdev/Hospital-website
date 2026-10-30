@@ -26,7 +26,7 @@ export default function PatientList() {
 
   const filtered = React.useMemo(() => patients.filter((p) => {
     const q = search.trim().toLowerCase()
-    const matchesSearch = !q || p.name.toLowerCase().includes(q) || displayPakistaniPhone(p.phone).includes(q) || p.phone.includes(q) || p.mrNumber.toLowerCase().includes(q)
+    const matchesSearch = !q || p.name.toLowerCase().includes(q) || displayPakistaniPhone(p.phone).includes(q) || p.phone.includes(q) || p.mrNumber.toLowerCase().includes(q) || Boolean(p.cnic && p.cnic.includes(q))
     const matchesGender = gender === "all" || p.gender === gender
     const matchesBG = bloodGroup === "all" || p.bloodGroup === bloodGroup
     const matchesStatus = status === "all" || p.status === status

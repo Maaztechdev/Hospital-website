@@ -5,7 +5,7 @@ import { prisma } from "@config/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { notifyUser } from "@common/utils/notify";
-import { generateMrNumber, generateNextAppointmentToken } from "@common/utils/sequenceGenerators";
+import { generateMrNumber, generateNextAppointmentToken, generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
 import { PageParams } from "@common/utils/pagination";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { assertDoctorOwns, getActorDoctorId, assertPatientAccess } from "@common/utils/recordAuthorization";
@@ -68,6 +68,9 @@ interface CreateAppointmentInput {
   source?: string;
   reason?: string;
   notes?: string;
+  generateInvoice?: boolean;
+  feePaid?: boolean;
+  paymentMethod?: string;
 }
 
 interface PublicAppointmentInput {
@@ -347,14 +350,14 @@ export const appointmentsService = {
 
     const [patient, doctor] = await Promise.all([
       prisma.patient.findFirst({ where: { id: input.patientId, deletedAt: null } }),
-      prisma.doctor.findFirst({ where: { id: input.doctorId, isAvailable: true, department: { status: "ACTIVE" } } }),
+      prisma.doctor.findFirst({ where: { id: input.doctorId, isAvailable: true, department: { status: "ACTIVE" } }, include: { user: true } }),
     ]);
     if (!patient) throw new NotFoundError("Patient not found");
     if (!doctor) throw new NotFoundError("Doctor not found");
 
     try {
       const appointment = await prisma.$transaction(async (tx) => {
-        const doctor = await tx.doctor.findFirst({ where: { id: input.doctorId, isAvailable: true, department: { status: "ACTIVE" } } });
+        const doctor = await tx.doctor.findFirst({ where: { id: input.doctorId, isAvailable: true, department: { status: "ACTIVE" } }, include: { user: true } });
         if (!doctor) throw new NotFoundError("Doctor not found");
 
         const bookedSlots = await getBookedSlots(tx, input.doctorId, date);
@@ -374,6 +377,147 @@ export const appointmentsService = {
             ${input.reason ?? null}, ${input.notes ?? null}, ${patient.gender}::"Gender", ${actorId}, ${initialStatus === "CONFIRMED" ? actorId : null}, NOW(), NOW()
           )
         `;
+
+        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
+          const fee = Number(doctor.consultationFee);
+          const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
+          const isPaid = Boolean(input.feePaid);
+          const inv = await tx.invoice.create({
+            data: {
+              invoiceNumber,
+              patientId: input.patientId,
+              appointmentId,
+              department: "RECEPTION",
+              status: isPaid ? "PAID" : "FINALIZED",
+              subtotal: fee,
+              discountAmount: 0,
+              taxAmount: 0,
+              grandTotal: fee,
+              paidAmount: isPaid ? fee : 0,
+              balanceAmount: isPaid ? 0 : fee,
+              createdBy: actorId,
+              items: {
+                create: {
+                  itemType: "CONSULTATION",
+                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
+                  quantity: 1,
+                  unitPrice: fee,
+                  discount: 0,
+                  subtotal: fee,
+                  sourceType: "APPOINTMENT",
+                  sourceId: appointmentId,
+                  sourceDepartment: "RECEPTION",
+                },
+              },
+            },
+          });
+          if (isPaid) {
+            await tx.payment.create({
+              data: {
+                invoiceId: inv.id,
+                amount: fee,
+                paymentMethod: (input.paymentMethod as never) ?? "CASH",
+                purpose: "PAYMENT",
+                notes: `OPD Consultation Fee collected at Reception for Token #${nextToken}`,
+                createdBy: actorId,
+              },
+            });
+          }
+        }
+
+        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
+          const fee = Number(doctor.consultationFee);
+          const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
+          const isPaid = Boolean(input.feePaid);
+          const inv = await tx.invoice.create({
+            data: {
+              invoiceNumber,
+              patientId: input.patientId,
+              appointmentId,
+              department: "RECEPTION",
+              status: isPaid ? "PAID" : "FINALIZED",
+              subtotal: fee,
+              discountAmount: 0,
+              taxAmount: 0,
+              grandTotal: fee,
+              paidAmount: isPaid ? fee : 0,
+              balanceAmount: isPaid ? 0 : fee,
+              createdBy: actorId,
+              items: {
+                create: {
+                  itemType: "CONSULTATION",
+                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
+                  quantity: 1,
+                  unitPrice: fee,
+                  discount: 0,
+                  subtotal: fee,
+                  sourceType: "APPOINTMENT",
+                  sourceId: appointmentId,
+                  sourceDepartment: "RECEPTION",
+                },
+              },
+            },
+          });
+          if (isPaid) {
+            await tx.payment.create({
+              data: {
+                invoiceId: inv.id,
+                amount: fee,
+                paymentMethod: (input.paymentMethod as never) ?? "CASH",
+                purpose: "PAYMENT",
+                notes: `OPD Consultation Fee collected at Reception for Token #${nextToken}`,
+                createdBy: actorId,
+              },
+            });
+          }
+        }
+
+        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
+          const fee = Number(doctor.consultationFee);
+          const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
+          const isPaid = Boolean(input.feePaid);
+          const inv = await tx.invoice.create({
+            data: {
+              invoiceNumber,
+              patientId: input.patientId,
+              appointmentId,
+              department: "RECEPTION",
+              status: isPaid ? "PAID" : "FINALIZED",
+              subtotal: fee,
+              discountAmount: 0,
+              taxAmount: 0,
+              grandTotal: fee,
+              paidAmount: isPaid ? fee : 0,
+              balanceAmount: isPaid ? 0 : fee,
+              createdBy: actorId,
+              items: {
+                create: {
+                  itemType: "CONSULTATION",
+                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
+                  quantity: 1,
+                  unitPrice: fee,
+                  discount: 0,
+                  subtotal: fee,
+                  sourceType: "APPOINTMENT",
+                  sourceId: appointmentId,
+                  sourceDepartment: "RECEPTION",
+                },
+              },
+            },
+          });
+          if (isPaid) {
+            await tx.payment.create({
+              data: {
+                invoiceId: inv.id,
+                amount: fee,
+                paymentMethod: (input.paymentMethod as never) ?? "CASH",
+                purpose: "CONSULTATION",
+                notes: `OPD Consultation Fee collected at Reception for Token #${nextToken}`,
+                createdBy: actorId,
+              },
+            });
+          }
+        }
 
         return tx.appointment.findUniqueOrThrow({
           where: { id: appointmentId },
