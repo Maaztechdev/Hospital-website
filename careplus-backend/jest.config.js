@@ -12,4 +12,14 @@ module.exports = {
   setupFilesAfterEnv: ["<rootDir>/tests/setupAfterEnv.ts"],
   globalTeardown: "<rootDir>/tests/globalTeardown.ts",
   testTimeout: 60000,
+  transform: {
+    "^.+\\.tsx?$": [
+      "ts-jest",
+      {
+        diagnostics: {
+          ignoreCodes: [151002],
+        },
+      },
+    ],
+  },
 };

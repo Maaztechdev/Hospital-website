@@ -10,6 +10,8 @@ const prisma = new PrismaClient({
 
 export async function createPrintE2EFixture() {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const dateOffset = Number.parseInt(suffix.replace(/\D/g, "").slice(-8), 10) % 3650 + 1;
+  const appointmentDate = new Date(Date.UTC(2035, 0, 1 + dateOffset));
   const admin = await prisma.user.findUnique({ where: { email: "admin@careplus.local" } });
   const doctorUser = await prisma.user.findUnique({ where: { email: "dr.ahmed@careplus.local" } });
   if (!admin || !doctorUser) throw new Error("Seeded admin and doctor users are required for print E2E fixtures");
@@ -34,10 +36,11 @@ export async function createPrintE2EFixture() {
       patientId: patient.id,
       doctorId: doctor.id,
       departmentId: doctor.departmentId,
-      appointmentDate: new Date(),
-      timeSlot: new Date("1970-01-01T10:00:00.000Z"),
+      appointmentDate,
+      timeSlot: new Date(Date.UTC(1970, 0, 1, Number.parseInt(suffix.replace(/\D/g, "").slice(-4), 10) % 24, Number.parseInt(suffix.replace(/\D/g, "").slice(-2), 10))),
       tokenNumber: Number(Date.now().toString().slice(-8)),
       appointmentType: "CONSULTATION",
+      gender: patient.gender,
       status: "COMPLETED",
       source: "WALK_IN",
       createdBy: admin.id,

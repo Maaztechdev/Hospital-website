@@ -48,8 +48,8 @@ test("dashboard hydrates real pharmacy state after reload", async ({ page, reque
   const lowStockCard = page.getByText("Low Stock Medicines", { exact: true }).locator("xpath=../..")
   await expect(lowStockCard).toContainText(/[1-9][0-9]*/)
 
-  await page.goto("/dashboard/pharmacy")
-  await expect(page.getByRole("heading", { name: "Pharmacy" })).toBeVisible()
+  await page.goto("/dashboard/pharmacy?section=work-items")
+  await expect(page.getByRole("heading", { name: "Pharmacy" }).first()).toBeVisible()
   await page.getByPlaceholder("Search medicine or generic name…").fill(medicineName)
   await expect(page.getByRole("table").getByText(medicineName, { exact: true })).toBeVisible()
   await page.reload()

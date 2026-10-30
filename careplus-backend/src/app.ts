@@ -85,7 +85,7 @@ export function createApp(): Express {
     try {
       await prisma.$queryRaw`SELECT 1`;
       res.status(200).json({ success: true, data: { status: "ok", database: "ok", timestamp: new Date().toISOString() }, requestId: req.id });
-    } catch (error) {
+    } catch (_error) {
       next(new ServiceUnavailableError("Database unavailable"));
     }
   });

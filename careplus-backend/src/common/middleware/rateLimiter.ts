@@ -69,7 +69,7 @@ export function resetLoginRateLimits(email: string): void {
 
 export const forgotPasswordRateLimiter = rateLimit({
   windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
-  max: 5,
+  max: env.NODE_ENV === "production" ? 5 : 500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -82,7 +82,7 @@ export const forgotPasswordRateLimiter = rateLimit({
 
 export const resetPasswordRateLimiter = rateLimit({
   windowMs: env.LOGIN_RATE_LIMIT_WINDOW_MS,
-  max: 5,
+  max: env.NODE_ENV === "production" ? 5 : 500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

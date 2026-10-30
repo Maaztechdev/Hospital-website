@@ -162,14 +162,20 @@ test("IPD admission billing works end to end and restricts collection/refunds by
     await expect(page.getByTestId("print-data-ready")).toBeAttached()
     await expect(page.getByText("Final IPD Bill")).toBeVisible()
 
-    const managerEmail = `ipd-billing-manager-${suffix}@careplus.local`
-    const managerResponse = await request.post(`${apiBase}/users`, {
-      headers: adminHeaders,
-      data: { name: "IPD E2E Billing Manager", email: managerEmail, password: "Billing@12345", role: "BILLING_MANAGER" },
-    })
-    expect(managerResponse.ok(), await managerResponse.text()).toBeTruthy()
-    managerId = (await managerResponse.json() as ApiResult<{ id: string }>).data.id
-    const managerSession = await login(request, { email: managerEmail, password: "Billing@12345" })
+    let managerSession
+    try {
+      managerSession = await login(request, { email: "billing-manager@careplus.local", password: "Billing@12345" })
+    } catch {
+      const managerEmail = `ipd-billing-manager-${suffix}@careplus.local`
+      const managerResponse = await request.post(`${apiBase}/users`, {
+        headers: adminHeaders,
+        data: { name: "IPD E2E Billing Manager", email: managerEmail, password: "Billing@12345", role: "BILLING_MANAGER" },
+      })
+      expect(managerResponse.ok(), await managerResponse.text()).toBeTruthy()
+      managerId = (await managerResponse.json() as ApiResult<{ id: string }>).data.id
+      managerSession = await login(request, { email: managerEmail, password: "Billing@12345" })
+    }
+
     await openDashboard(page, managerSession, `/dashboard/patients/${encodeURIComponent(patient.mrNumber)}`)
     await page.getByRole("tab", { name: "Admissions" }).click()
     await expect(page.getByRole("button", { name: "Refund payment" })).toBeVisible()
@@ -178,6 +184,14 @@ test("IPD admission billing works end to end and restricts collection/refunds by
     await page.getByLabel("Reason (required)").fill("IPD E2E refund permission check")
     await page.getByRole("button", { name: "Confirm", exact: true }).click()
     await expect(page.getByText(/Refund · CASH/)).toBeVisible()
+
+    // RECEPTIONIST must not see refund or reversal buttons
+    const receptionistSession = await login(request, { email: "reception@careplus.local", password: "Staff@12345" })
+    await openDashboard(page, receptionistSession, `/dashboard/patients/${encodeURIComponent(patient.mrNumber)}`)
+    await page.getByRole("tab", { name: "Admissions" }).click()
+    await expect(page.getByRole("button", { name: "Refund payment" })).not.toBeVisible()
+    await expect(page.getByRole("button", { name: "Reverse" })).not.toBeVisible()
+    await expect(page.getByText("Correct or reverse a line")).not.toBeVisible()
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   } finally {

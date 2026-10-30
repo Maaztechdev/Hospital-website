@@ -192,10 +192,20 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
   // Create consultation and signed prescription
   const doctorsRes = await request.get(`${apiBase}/appointments/doctors`, { headers: adminHeaders })
   const doctor = (await doctorsRes.json()).data[0] as { id: string; user: { name: string }; department?: { id: string } }
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
-  const slotsRes = await request.get(`${apiBase}/appointments/doctors/${doctor.id}/slots?date=${tomorrow}`, { headers: adminHeaders })
-  const slotsData = ((await slotsRes.json()).data as { availableSlots?: string[] }) || {}
-  const timeSlot = slotsData.availableSlots?.[0] || "18:00"
+  let appointmentDate = ""
+  let timeSlot = ""
+  for (let offset = 1; offset <= 14; offset += 1) {
+    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+    const slotsRes = await request.get(`${apiBase}/appointments/doctors/${doctor.id}/slots?date=${candidateDate}`, { headers: adminHeaders })
+    if (!slotsRes.ok()) continue
+    const slotsData = ((await slotsRes.json()).data as { availableSlots?: string[] }) || {}
+    if (slotsData.availableSlots && slotsData.availableSlots.length > 0) {
+      appointmentDate = candidateDate
+      timeSlot = slotsData.availableSlots[0]
+      break
+    }
+  }
+  expect(appointmentDate && timeSlot).toBeTruthy()
 
   const apptRes = await request.post(`${apiBase}/appointments`, {
     headers: adminHeaders,
@@ -203,7 +213,7 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
       patientId,
       doctorId: doctor.id,
       departmentId: doctor.department?.id,
-      appointmentDate: tomorrow,
+      appointmentDate,
       timeSlot,
       appointmentType: "NEW_VISIT",
       status: "CONFIRMED",
@@ -346,6 +356,7 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
     headers: adminHeaders,
     data: {
       patientId,
+      department: "RECEPTION",
       items: [
         {
           itemType: "CONSULTATION",

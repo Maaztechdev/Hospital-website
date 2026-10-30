@@ -18,8 +18,9 @@ async function login(request: APIRequestContext, user: keyof typeof users): Prom
 
 async function call(request: APIRequestContext, method: "get" | "post" | "patch", path: string, token: string, data?: unknown): Promise<any> {
   const response = await request[method](`${apiBase}${path}`, { headers: { Authorization: `Bearer ${token}` }, data })
-  expect(response.ok(), `${method.toUpperCase()} ${path} failed with ${response.status()}`).toBeTruthy()
-  return (await response.json() as Json).data
+  const body = await response.json() as Json
+  expect(response.ok(), `${method.toUpperCase()} ${path} failed with ${response.status()}: ${JSON.stringify(body)}`).toBeTruthy()
+  return body.data
 }
 
 test("patient lifecycle runs from registration through clinical, billing, lab, and ward care", async ({ request }) => {
@@ -58,6 +59,11 @@ test("patient lifecycle runs from registration through clinical, billing, lab, a
 
   const labTests = await call(request, "get", "/lab/tests", admin.accessToken)
   const labOrder = await call(request, "post", "/lab/orders", doctor.accessToken, { patientId: patient.id, doctorId: selectedDoctor.id, testId: labTests[0].id, priority: "ROUTINE" })
+  const labInvoice = await call(request, "get", `/billing/invoices/${labOrder.invoiceId}`, admin.accessToken)
+  await call(request, "post", `/billing/invoices/${labOrder.invoiceId}/payments`, admin.accessToken, {
+    paymentMethod: "CASH",
+    amount: Number(labInvoice.balanceAmount),
+  })
   await call(request, "patch", `/lab/orders/${labOrder.id}/sample-status`, admin.accessToken, { status: "SAMPLE_COLLECTED" })
   const labParameters = labTests[0].parameters ?? []
   const labResult = labParameters.length
@@ -67,7 +73,7 @@ test("patient lifecycle runs from registration through clinical, billing, lab, a
   await call(request, "post", `/lab/orders/${labOrder.id}/verify`, admin.accessToken)
 
   const invoice = await call(request, "post", "/billing/invoices", admin.accessToken, {
-    patientId: patient.id, items: [{ itemType: "CONSULTATION", description: "Lifecycle consultation", quantity: 1, unitPrice: 1500 }],
+    patientId: patient.id, department: "RECEPTION", items: [{ itemType: "CONSULTATION", description: "Lifecycle consultation", quantity: 1, unitPrice: 1500 }],
   })
   await call(request, "post", `/billing/invoices/${invoice.id}/payments`, admin.accessToken, { paymentMethod: "CASH", amount: 1500 })
 

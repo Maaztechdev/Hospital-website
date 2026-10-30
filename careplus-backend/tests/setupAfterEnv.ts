@@ -6,6 +6,8 @@ afterAll(async () => {
     await prisma.$disconnect();
   } catch {}
   try {
-    redis.disconnect();
+    if (redis.status !== "end") {
+      redis.disconnect(false);
+    }
   } catch {}
 });

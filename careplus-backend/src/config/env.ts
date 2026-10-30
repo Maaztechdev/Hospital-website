@@ -22,6 +22,14 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().default("http://localhost:5173"),
   BACKUP_DIR: z.string().default("./backups"),
   UPLOAD_DIR: z.string().default("./uploads"),
+
+  // ── SMTP / Mailer Configuration ──────────────────────────────
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().default(587),
+  SMTP_SECURE: z.coerce.boolean().default(false),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().default("Khalida Medicare Hospital <no-reply@khalida.pk>"),
   AUTO_BACKUP_ENABLED: z.coerce.boolean().default(false),
   BACKUP_RETENTION_DAYS: z.coerce.number().default(30),
   BACKUP_CRON_SCHEDULE: z.string().default("0 2 * * *"),

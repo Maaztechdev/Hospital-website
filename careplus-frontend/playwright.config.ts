@@ -66,6 +66,7 @@ export default defineConfig({
         NODE_ENV: "test",
         PORT: String(backendPort),
         LOGIN_RATE_LIMIT_MAX: "1000",
+        LOGIN_RATE_LIMIT_IP_MAX: "1000",
         DATABASE_URL: databaseUrl,
         REDIS_URL: process.env.REDIS_URL ?? "redis://localhost:6379",
         JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET ?? "test_access_secret_min_32_characters_long",
@@ -75,7 +76,7 @@ export default defineConfig({
       },
     },
     {
-      command: `npx vite --host 127.0.0.1 --port ${frontendPort} --strictPort`,
+      command: `npx vite preview --host 127.0.0.1 --port ${frontendPort} --strictPort`,
       cwd: ".",
       url: `http://127.0.0.1:${frontendPort}`,
       reuseExistingServer: !process.env.CI,

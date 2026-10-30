@@ -123,13 +123,16 @@ interface PageResult {
 }
 
 test.describe("Multi-role Smoke Test", () => {
-  test.setTimeout(300_000)
+  test.setTimeout(420_000)
 
-  test("verify all sidebar pages for all 6 roles", async ({ page, request }) => {
+  test("verify all sidebar pages for all 6 roles", async ({ browser, request }) => {
     const allResults: PageResult[] = []
 
     for (const roleDef of ROLES) {
       console.log(`\n=== Testing role: ${roleDef.role} (${roleDef.email}) ===`)
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
 
       // 1. Login via API to get tokens
       const loginResp = await request.post(`${apiBase}/auth/login`, {
@@ -178,9 +181,24 @@ test.describe("Multi-role Smoke Test", () => {
         page.on("response", onResponse)
 
         try {
-          await page.goto(pageDef.path, { waitUntil: "domcontentloaded" })
-          // Allow async hydration and initial API fetches
-          await page.waitForTimeout(1500)
+          try {
+            await page.goto(pageDef.path, { waitUntil: "domcontentloaded" })
+          } catch (err: unknown) {
+            if (err instanceof Error && err.message.includes("ERR_INSUFFICIENT_RESOURCES")) {
+              await new Promise((resolve) => setTimeout(resolve, 1_000))
+              await page.goto(pageDef.path, { waitUntil: "domcontentloaded" })
+            } else {
+              throw err
+            }
+          }
+          let rootVisible = true
+          try {
+            await page.locator("#root > *").first().waitFor({ state: "visible", timeout: 10_000 })
+          } catch (error) {
+            if (!(error instanceof Error) || error.name !== "TimeoutError") throw error
+            rootVisible = false
+          }
+          await page.waitForTimeout(500)
 
           // Check for error boundary
           const errorBoundaryAlert = await page.locator("role=alert >> text=This section could not load").count()
@@ -188,7 +206,7 @@ test.describe("Multi-role Smoke Test", () => {
 
           // Check for white screen (empty body or root)
           const rootChildrenCount = await page.locator("#root > *").count()
-          const isWhiteScreen = rootChildrenCount === 0
+          const isWhiteScreen = !rootVisible || rootChildrenCount === 0
 
           const notes: string[] = []
           if (hasErrorBoundary) notes.push("Error boundary triggered")
@@ -221,6 +239,8 @@ test.describe("Multi-role Smoke Test", () => {
           page.off("response", onResponse)
         }
       }
+
+      await context.close()
     }
 
     // Save full JSON report

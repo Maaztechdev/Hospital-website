@@ -68,6 +68,7 @@ test("Patient Journey Spec A: Consultation flow from booking to addendum and doc
   const patientName = `Journey Patient ${suffix}`
   const patientPhone = `0300${suffix}1`
   await page.locator("#fullName").fill(patientName)
+  await page.locator("#gender").selectOption("MALE")
   await page.locator("#phone").fill(patientPhone)
   await page.locator("#age").fill("34")
   await page.locator("#reason").fill("Consultation Journey E2E Test")
