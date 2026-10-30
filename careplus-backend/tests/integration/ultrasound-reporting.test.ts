@@ -25,9 +25,9 @@ describe("Integration: ultrasound reporting workflow", () => {
       create: { userId: doctor.id, consultationFee: 1500, isAvailable: true },
     });
     const tech = await prisma.user.upsert({
-      where: { email: "ultrasoundtech@careplus.local" },
+      where: { email: "ultrasound-test-tech@careplus.local" },
       update: {},
-      create: { name: "Ultrasound Tech", email: "ultrasoundtech@careplus.local", passwordHash: await argon2.hash("Staff@12345"), role: "ULTRASOUND_TECH" },
+      create: { name: "Ultrasound Tech", email: "ultrasound-test-tech@careplus.local", passwordHash: await argon2.hash("Staff@12345"), role: "ULTRASOUND_TECH" },
     });
     await prisma.user.upsert({
       where: { email: "ultrasound-receptionist@careplus.local" },
@@ -46,7 +46,7 @@ describe("Integration: ultrasound reporting workflow", () => {
     expect(doctorLogin.status).toBe(200);
     doctorToken = doctorLogin.body.data.accessToken;
 
-    const techLogin = await request(app).post(`${api}/auth/login`).send({ email: "ultrasoundtech@careplus.local", password: "Staff@12345" });
+    const techLogin = await request(app).post(`${api}/auth/login`).send({ email: "ultrasound-test-tech@careplus.local", password: "Staff@12345" });
     expect(techLogin.status).toBe(200);
     techToken = techLogin.body.data.accessToken;
 
@@ -59,7 +59,7 @@ describe("Integration: ultrasound reporting workflow", () => {
     await prisma.ultrasoundReport.deleteMany({ where: { patient: { mrNumber: "MR-ULTRA-001" } } });
     await prisma.patient.deleteMany({ where: { mrNumber: "MR-ULTRA-001" } });
     await prisma.doctor.deleteMany({ where: { user: { email: { in: ["ultrasound-doctor@careplus.local"] } } } });
-    await prisma.user.deleteMany({ where: { email: { in: ["ultrasound-doctor@careplus.local", "ultrasoundtech@careplus.local", "ultrasound-receptionist@careplus.local"] } } });
+    await prisma.user.deleteMany({ where: { email: { in: ["ultrasound-doctor@careplus.local", "ultrasound-test-tech@careplus.local", "ultrasound-receptionist@careplus.local"] } } });
     await redis.quit();
   });
 
