@@ -393,7 +393,7 @@ export default function DashboardApp() {
         />
         <Route
           path="billing"
-          element={<DashboardShell><RoleGuard allow={["admin", "billing_manager", "receptionist"]}><BillingDashboard /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard module="billing" action="view" allow={["admin", "billing_manager", "receptionist"]}><BillingDashboard /></RoleGuard></DashboardShell>}
         />
         <Route
           path="billing/:invoiceId"
@@ -407,7 +407,7 @@ export default function DashboardApp() {
 
         <Route
           path="ward"
-          element={<DashboardShell><RoleGuard allow={["admin", "receptionist", "doctor", "nurse"]}><WardDashboard /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard module="ward" action="view" allow={["admin", "receptionist", "doctor", "nurse"]}><WardDashboard /></RoleGuard></DashboardShell>}
         />
         <Route
           path="ward/round/:admissionId"
@@ -425,7 +425,7 @@ export default function DashboardApp() {
 
         <Route
           path="reports"
-          element={<DashboardShell><RoleGuard allow={["admin"]}><ReportsPage /></RoleGuard></DashboardShell>}
+          element={<DashboardShell><RoleGuard module="reports" action="view" allow={["admin"]}><ReportsPage /></RoleGuard></DashboardShell>}
         />
 
         <Route

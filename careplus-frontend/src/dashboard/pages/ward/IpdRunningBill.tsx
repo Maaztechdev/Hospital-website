@@ -36,7 +36,14 @@ function BillCategory({ title, items }: { title: string; items: ApiIpdRunningBil
           {items.map((item) => (
             <li key={item.id} className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-[var(--cp-border)] p-3">
               <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-medium text-[var(--cp-ink)]">{item.description}</p>
+                <div className="flex items-center gap-2">
+                  <p className="break-words text-sm font-medium text-[var(--cp-ink)]">{item.description}</p>
+                  {item.itemType === "OT" && (
+                    <span className="inline-flex rounded-full bg-[var(--cp-primary-light)] px-2 py-0.5 text-[10px] font-bold text-[var(--cp-primary)]">
+                      OT
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 text-xs text-[var(--cp-ink-soft)]">
                   {item.serviceDate ? formatDate(item.serviceDate) : formatDate(item.createdAt ?? "")}
                   {item.quantity > 1 ? ` · Qty ${item.quantity}` : ""}
@@ -57,7 +64,7 @@ function BillCategory({ title, items }: { title: string; items: ApiIpdRunningBil
 export function IpdRunningBill({ admissionId, final = false }: { admissionId: string; final?: boolean }) {
   const { currentUser } = useDashboard()
   const { toast } = useToast()
-  const role = currentUser?.role ?? ""
+  const role = (currentUser?.role ?? "").toLowerCase()
   const canView = ["admin", "billing_manager", "receptionist", "doctor", "nurse"].includes(role)
   const canAddService = SERVICE_ROLES.includes(role)
   const canCollect = PAYMENT_ROLES.includes(role)

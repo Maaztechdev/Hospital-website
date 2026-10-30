@@ -119,7 +119,7 @@ export default function OPDQueue() {
                   <div>
                     <p className="cp-tabular text-2xl font-black text-[var(--cp-ink)]">#{a.token}</p>
                     <p className="text-sm font-semibold text-[var(--cp-ink)]">{a.patientName}</p>
-                    <p className="cp-tabular text-xs text-[var(--cp-ink-faint)]">{a.mrNumber}</p>
+                    <p className="cp-tabular text-xs text-[var(--cp-ink-faint)]">{a.mrNumber}{a.gender ? ` • ${a.gender}` : ""}{a.age != null ? ` (${a.age}y)` : ""}</p>
                     <p className="text-xs text-[var(--cp-ink-soft)]">{a.doctorName} · {a.type}</p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">

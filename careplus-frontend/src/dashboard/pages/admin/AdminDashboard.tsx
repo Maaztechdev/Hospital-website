@@ -136,7 +136,7 @@ export default function AdminDashboard() {
           <section aria-label="IPD billing totals">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-[var(--cp-ink)]">IPD billing · today</h2>
-              <button type="button" className="text-xs font-semibold text-[var(--cp-primary)] hover:underline" onClick={() => navigate("/dashboard/billing?department=IPD")}>Open IPD billing</button>
+              <button type="button" className="inline-flex min-h-10 items-center text-xs font-semibold text-[var(--cp-primary)] hover:underline" onClick={() => navigate("/dashboard/billing?department=IPD")}>Open IPD billing</button>
             </div>
             {ipdSummaryError ? <p role="alert" className="mb-2 text-xs text-[var(--cp-critical)]">{ipdSummaryError}</p> : null}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

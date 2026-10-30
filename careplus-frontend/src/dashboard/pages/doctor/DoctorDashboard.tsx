@@ -19,12 +19,6 @@ export default function DoctorDashboard() {
   const [params] = useSearchParams()
   const prefillMR = params.get("mr")
 
-  useEffect(() => {
-    void refreshAppointments()
-    const interval = window.setInterval(() => { void refreshAppointments() }, 15_000)
-    return () => window.clearInterval(interval)
-  }, [refreshAppointments])
-
   const ownDoctor = doctors.find((d) => d.userId === currentUser?.id)
   const [admittedPatients, setAdmittedPatients] = useState<ApiDoctorWardRoundToday[]>([])
   const [admissionsLoading, setAdmissionsLoading] = useState(false)
@@ -42,6 +36,20 @@ export default function DoctorDashboard() {
       setAdmissionsLoading(false)
     }
   }, [currentUser?.role])
+
+  useEffect(() => {
+    void refreshAppointments()
+    const interval = window.setInterval(() => { void refreshAppointments() }, 15_000)
+    const handleInvalidation = () => {
+      void refreshAppointments()
+      void loadAdmittedPatients()
+    }
+    window.addEventListener("careplus:data-invalidated", handleInvalidation)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("careplus:data-invalidated", handleInvalidation)
+    }
+  }, [refreshAppointments, loadAdmittedPatients])
 
   useEffect(() => { void loadAdmittedPatients() }, [loadAdmittedPatients])
 
@@ -134,7 +142,7 @@ export default function DoctorDashboard() {
             onRowClick={(a) => navigate(`/dashboard/doctor/consultation/${a.id}?mr=${a.mrNumber}`)}
             columns={[
               { key: "token", header: "Token", render: (a) => <span className="cp-tabular font-semibold">#{a.token}</span> },
-              { key: "patient", header: "Patient", render: (a) => <div><p className="font-medium">{a.patientName}</p><p className="cp-tabular text-xs text-[var(--cp-ink-faint)]">{a.mrNumber}</p></div> },
+              { key: "patient", header: "Patient", render: (a) => <div><p className="font-medium">{a.patientName}</p><p className="cp-tabular text-xs text-[var(--cp-ink-faint)]">{a.mrNumber}{a.gender ? ` • ${a.gender}` : ""}{a.age != null ? ` (${a.age}y)` : ""}</p></div> },
               { key: "doctor", header: "Doctor", render: (a) => a.doctorName, hideOnMobile: true },
               { key: "time", header: "Time", render: (a) => a.time },
               { key: "status", header: "Status", render: (a) => <StatusBadge status={a.status} /> },

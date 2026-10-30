@@ -10,11 +10,12 @@ import { useToast } from "@/hooks/use-toast"
 import { api, apiAssetUrl, type ApiDepartment, type ApiDepartmentHod, type ApiDoctorSchedule, type ApiDoctorScheduleInput, type ApiError, type ApiHospitalProfile, type ApiLabTest, type ApiMedicineCategory, type ApiNotificationTemplate, type ApiNotificationTemplateInput, type ApiNotificationType, type ApiOTRoom, type ApiPermissionAction, type ApiRolePermission, type ApiScheduleDay, type ApiUltrasoundDoctorSignature, type ApiUltrasoundScanType, type ApiUltrasoundTemplate, type ApiUltrasoundTemplateField, type ApiWard } from "@/lib/api"
 import { DEFAULT_HOSPITAL_PROFILE, storeHospitalProfile, useHospitalProfile } from "@/lib/hospitalProfile"
 import { Modal, ConfirmDialog } from "@/dashboard/components/Primitives"
-import { Activity, Baby, Bone, Brain, HeartPulse, Pill, Stethoscope, Syringe, Trash2 } from "lucide-react"
+import { Activity, Baby, Bone, Brain, CheckCircle2, Eye, EyeOff, HeartPulse, Pill, ShieldCheck, Stethoscope, Syringe, Trash2 } from "lucide-react"
+import { setStoredPermissions } from "@/dashboard/permissions"
 
 const SECTIONS = [
   "Hospital Profile", "Departments", "Doctor Schedules", "Lab Tests", "Ultrasound Templates", "Ultrasound Billing", "Medicine Categories",
-  "Ward Setup", "Room/Bed Setup", "OT Rooms", "Invoice Settings", "Pharmacy Discounts", "Notification Templates", "Role Permissions",
+  "Ward Setup", "Room/Bed Setup", "OT Rooms", "Invoice Settings", "Pharmacy Discounts", "Notification Templates", "Role Permissions", "Admin Security",
 ] as const
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -768,6 +769,7 @@ function RolePermissionsPanel() {
       window.localStorage.removeItem(permissionStorageKey)
     }
     api.listRolePermissions().then((items) => {
+      setStoredPermissions(items)
       const source = storedRows?.length ? storedRows : defaultPermissionRows
       const rows = source.map((row) => ({ ...row }))
       for (const role of permissionRoles) {
@@ -796,6 +798,8 @@ function RolePermissionsPanel() {
     try {
       const builtInRows = permissions.filter((item) => permissionRoles.includes(item.role))
       await Promise.all(builtInRows.flatMap((row) => permissionModules.map((module) => api.updateRolePermission({ role: row.role, module, allowedActions: permissionActionsByLevel[row[module]] }))))
+      const updatedList = await api.listRolePermissions()
+      setStoredPermissions(updatedList)
       window.localStorage.setItem(permissionStorageKey, JSON.stringify(permissions))
       toast({ title: "Role permissions saved", description: "Your permission changes are now persistent.", variant: "success" })
     } catch (error) {
@@ -804,6 +808,213 @@ function RolePermissionsPanel() {
   }
   if (loading) return <p className="text-sm text-[var(--cp-ink-soft)]">Loading role permissions...</p>
   return <div className="flex flex-col gap-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">Manage access by role</p><p className="text-xs text-[var(--cp-ink-soft)]">Changes apply after saving.</p></div><div className="flex gap-2"><Input value={newRole} onChange={(event) => setNewRole(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") addRole() }} placeholder="New role name" aria-label="New role name" /><Button variant="outline" onClick={addRole}>+ Add Role</Button></div></div><div className="overflow-x-auto rounded-lg border border-[var(--cp-border)]"><table className="w-full min-w-[760px] text-sm"><thead><tr className="border-b border-[var(--cp-border)] bg-[var(--cp-bg)] text-left text-xs uppercase text-[var(--cp-ink-soft)]"><th className="p-3">Role</th><th className="p-3">Ward Access</th><th className="p-3">Billing Access</th><th className="p-3">Reports</th><th className="p-3 text-right">Actions</th></tr></thead><tbody>{permissions.map((row) => <tr key={row.role} className="border-b border-[var(--cp-border)] last:border-0"><td className="p-2 font-semibold">{row.role.replace(/_/g, " ")}</td>{permissionModules.map((module) => <td key={module} className="p-2"><Select value={row[module]} onChange={(event) => updatePermission(row.role, module, event.target.value as PermissionLevel)} aria-label={`${row.role} ${module} access`}>{permissionLevels.map((level) => <option key={level} value={level}>{level}</option>)}</Select></td>)}<td className="p-2 text-right"><Button variant="ghost" size="sm" onClick={() => setPermissions((items) => items.filter((item) => item.role !== row.role))}>Delete</Button></td></tr>)}</tbody></table></div><div className="flex justify-end"><Button onClick={() => void save()} disabled={saving}>{saving ? "Saving..." : "Save Changes"}</Button></div></div>
+}
+
+function AdminSecurityPanel() {
+  const { toast } = useToast()
+  const [currentPassword, setCurrentPassword] = React.useState("")
+  const [newPassword, setNewPassword] = React.useState("")
+  const [confirmPassword, setConfirmPassword] = React.useState("")
+  const [showCurrent, setShowCurrent] = React.useState(false)
+  const [showNew, setShowNew] = React.useState(false)
+  const [showConfirm, setShowConfirm] = React.useState(false)
+  const [loading, setLoading] = React.useState(false)
+  const [successMessage, setSuccessMessage] = React.useState("")
+  const [errorMessage, setErrorMessage] = React.useState("")
+
+  const hasLength = newPassword.length >= 8
+  const hasUpper = /[A-Z]/.test(newPassword)
+  const hasLower = /[a-z]/.test(newPassword)
+  const hasNumber = /[0-9]/.test(newPassword)
+  const hasSpecial = /[^a-zA-Z0-9]/.test(newPassword)
+  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword
+  const isPolicySatisfied = hasLength && hasUpper && hasLower && hasNumber && hasSpecial
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErrorMessage("")
+    setSuccessMessage("")
+
+    if (!currentPassword) {
+      setErrorMessage("Please enter your current password.")
+      return
+    }
+    if (!isPolicySatisfied) {
+      setErrorMessage("New password does not satisfy all security requirements.")
+      return
+    }
+    if (!passwordsMatch) {
+      setErrorMessage("New password and confirm password do not match.")
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await api.changePassword({ currentPassword, newPassword })
+      setSuccessMessage(res.message || "Password changed successfully! Please log in again if required.")
+      toast({
+        title: "Password changed successfully",
+        description: "Your password has been updated. Other sessions have been revoked.",
+        variant: "success",
+      })
+      setCurrentPassword("")
+      setNewPassword("")
+      setConfirmPassword("")
+    } catch (err) {
+      setErrorMessage((err as ApiError).message || "Failed to change password. Please check your current password.")
+      toast({
+        title: "Change password failed",
+        description: (err as ApiError).message || "Please check your current password.",
+        variant: "error",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-6">
+      <div className="rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface)] p-6 cp-shadow">
+        <div className="mb-4 flex items-center gap-3 border-b border-[var(--cp-border)] pb-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--cp-primary-light)] text-[var(--cp-primary)]">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-[var(--cp-ink)]">Change Admin Password</h3>
+            <p className="text-xs text-[var(--cp-ink-soft)]">
+              Update your account password. For security, other active sessions and refresh tokens will be revoked.
+            </p>
+          </div>
+        </div>
+
+        {successMessage && (
+          <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
+            <div className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              {successMessage}
+            </div>
+            <p className="mt-1 text-xs text-emerald-700">
+              You may continue using the current session or re-authenticate from the login portal.
+            </p>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="mb-4 rounded-lg border border-[var(--cp-critical)] bg-[var(--cp-critical-light)] p-3 text-sm text-[var(--cp-critical)]">
+            {errorMessage}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <Label htmlFor="current-pwd">Current Password</Label>
+            <div className="relative mt-1">
+              <Input
+                id="current-pwd"
+                type={showCurrent ? "text" : "password"}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrent(!showCurrent)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--cp-ink-soft)] hover:text-[var(--cp-ink)]"
+                aria-label={showCurrent ? "Hide password" : "Show password"}
+              >
+                {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="new-pwd">New Password</Label>
+            <div className="relative mt-1">
+              <Input
+                id="new-pwd"
+                type={showNew ? "text" : "password"}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter strong new password"
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowNew(!showNew)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--cp-ink-soft)] hover:text-[var(--cp-ink)]"
+                aria-label={showNew ? "Hide password" : "Show password"}
+              >
+                {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[var(--cp-border)] bg-[var(--cp-bg)] p-3 text-xs">
+            <p className="mb-2 font-semibold text-[var(--cp-ink)]">Password Policy Requirements:</p>
+            <ul className="space-y-1">
+              <li className={cn("flex items-center gap-1.5", hasLength ? "font-medium text-emerald-600" : "text-[var(--cp-ink-soft)]")}>
+                {hasLength ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />}
+                At least 8 characters long
+              </li>
+              <li className={cn("flex items-center gap-1.5", hasUpper ? "font-medium text-emerald-600" : "text-[var(--cp-ink-soft)]")}>
+                {hasUpper ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />}
+                At least one uppercase letter (A-Z)
+              </li>
+              <li className={cn("flex items-center gap-1.5", hasLower ? "font-medium text-emerald-600" : "text-[var(--cp-ink-soft)]")}>
+                {hasLower ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />}
+                At least one lowercase letter (a-z)
+              </li>
+              <li className={cn("flex items-center gap-1.5", hasNumber ? "font-medium text-emerald-600" : "text-[var(--cp-ink-soft)]")}>
+                {hasNumber ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />}
+                At least one number (0-9)
+              </li>
+              <li className={cn("flex items-center gap-1.5", hasSpecial ? "font-medium text-emerald-600" : "text-[var(--cp-ink-soft)]")}>
+                {hasSpecial ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />}
+                At least one special character (!@#$%^&*...)
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <Label htmlFor="confirm-pwd">Confirm New Password</Label>
+            <div className="relative mt-1">
+              <Input
+                id="confirm-pwd"
+                type={showConfirm ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm(!showConfirm)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--cp-ink-soft)] hover:text-[var(--cp-ink)]"
+                aria-label={showConfirm ? "Hide password" : "Show password"}
+              >
+                {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {confirmPassword.length > 0 && (
+              <p className={cn("mt-1.5 text-xs font-medium", passwordsMatch ? "text-emerald-600" : "text-[var(--cp-critical)]")}>
+                {passwordsMatch ? "✓ Passwords match" : "✗ Passwords do not match"}
+              </p>
+            )}
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button type="submit" disabled={loading || !currentPassword || !isPolicySatisfied || !passwordsMatch}>
+              {loading ? "Updating Password..." : "Update Password"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
 }
 
 function SectionPanel({ section }: { section: string }) {
@@ -944,12 +1155,15 @@ function SectionPanel({ section }: { section: string }) {
     "Role Permissions": (
       <RolePermissionsPanel />
     ),
+    "Admin Security": (
+      <AdminSecurityPanel />
+    ),
   }
 
   return (
     <div className="flex flex-col gap-4">
       {content[section]}
-      {section !== "Doctor Schedules" && section !== "Notification Templates" && section !== "Ultrasound Templates" && section !== "Ward Setup" && section !== "Room/Bed Setup" && section !== "OT Rooms" && section !== "Medicine Categories" && section !== "Invoice Settings" && section !== "Pharmacy Discounts" && section !== "Role Permissions" && <div className="flex justify-end border-t border-[var(--cp-border)] pt-4">
+      {section !== "Doctor Schedules" && section !== "Notification Templates" && section !== "Ultrasound Templates" && section !== "Ward Setup" && section !== "Room/Bed Setup" && section !== "OT Rooms" && section !== "Medicine Categories" && section !== "Invoice Settings" && section !== "Pharmacy Discounts" && section !== "Role Permissions" && section !== "Admin Security" && <div className="flex justify-end border-t border-[var(--cp-border)] pt-4">
         <Button size="sm" onClick={save} disabled={saving}>{saving ? "Saving..." : "Save Changes"}</Button>
       </div>}
     </div>

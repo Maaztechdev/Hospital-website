@@ -14,7 +14,7 @@ import type { Consultation, Patient, PrescriptionItem, VitalSigns } from "@/dash
 import { useToast } from "@/hooks/use-toast"
 import { NotPermitted } from "@/dashboard/components/Layout"
 import { cn } from "@/lib/utils"
-import { api, apiAssetUrl, getAccessToken, toPatient, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
+import { api, apiAssetUrl, getAccessToken, toPatient, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPatientClinicalSummary, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
 import { useHospitalProfile } from "@/lib/hospitalProfile"
 import QRCode from "qrcode"
 import { getTemperatureRange, getCriticalVitals, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "../../../../../careplus-backend/src/common/validation/vitals"
@@ -94,15 +94,24 @@ export default function DoctorConsultation() {
   const [prescriptions, setPrescriptions] = React.useState<PrescriptionItem[]>(existing?.prescriptions ?? [])
   const [labRecs, setLabRecs] = React.useState<string[]>(existing?.labRecommendations ?? [])
   const [followUp, setFollowUp] = React.useState(existing?.followUpDate ?? "")
+  const [followUpInstructions, setFollowUpInstructions] = React.useState(existing?.followUpInstructions ?? "")
   const [referral, setReferral] = React.useState(existing?.referral ?? "")
   const [status, setStatus] = React.useState<Consultation["status"]>(existing?.status ?? "Draft")
   const [historyOpen, setHistoryOpen] = React.useState(false)
+  const [clinicalSummary, setClinicalSummary] = React.useState<ApiPatientClinicalSummary | null>(null)
+  const [clinicalSummaryError, setClinicalSummaryError] = React.useState("")
+  const [clinicalSummaryRetry, setClinicalSummaryRetry] = React.useState(0)
+  const [historyEditing, setHistoryEditing] = React.useState(false)
+  const [allergyDraft, setAllergyDraft] = React.useState("")
+  const [chronicConditionsDraft, setChronicConditionsDraft] = React.useState("")
+  const [savingHistory, setSavingHistory] = React.useState(false)
   const [autocompleteIdx, setAutocompleteIdx] = React.useState<number | null>(null)
   const [completed, setCompleted] = React.useState(false)
   const [medicineSearch, setMedicineSearch] = React.useState("")
   const [medicines, setMedicines] = React.useState<ApiMedicine[]>([])
   const [allergyOverrides, setAllergyOverrides] = React.useState<string[]>([])
   const [duplicateMedicineError, setDuplicateMedicineError] = React.useState("")
+  const [prescriptionErrors, setPrescriptionErrors] = React.useState<Record<string, string>>({})
   const [labTests, setLabTests] = React.useState<ApiLabTest[]>([])
   const [ultrasoundTemplates, setUltrasoundTemplates] = React.useState<ApiUltrasoundTemplate[]>([])
   const [ultrasoundRecs, setUltrasoundRecs] = React.useState<string[]>([])
@@ -181,6 +190,23 @@ export default function DoctorConsultation() {
   }, [currentUser?.role])
 
   React.useEffect(() => {
+    if (!patient?.id) return
+    let active = true
+    setClinicalSummaryError("")
+    api.getPatientClinicalSummary(patient.id)
+      .then((summary) => {
+        if (!active) return
+        setClinicalSummary(summary)
+        setAllergyDraft(summary.allergies.join(", "))
+        setChronicConditionsDraft(summary.chronicConditions.join(", "))
+      })
+      .catch((cause: unknown) => {
+        if (active) setClinicalSummaryError(cause instanceof Error ? cause.message : "Clinical history could not be loaded.")
+      })
+    return () => { active = false }
+  }, [patient?.id, clinicalSummaryRetry])
+
+  React.useEffect(() => {
     if (!medicineSearch.trim()) { setMedicines([]); return }
     const timer = window.setTimeout(() => void api.listMedicines(medicineSearch.trim()).then(setMedicines).catch((cause) => { setMedicines([]); setRequestError(cause instanceof Error ? cause.message : "Unable to search medicines") }), 250)
     return () => window.clearTimeout(timer)
@@ -218,9 +244,14 @@ export default function DoctorConsultation() {
 
   React.useEffect(() => {
     if (!patient?.id) return
-    api.listConsultations(undefined, patient.id)
-      .then(setConsultationHistory)
-      .catch((cause) => setRequestError(cause instanceof Error ? cause.message : "Unable to load patient history"))
+    const loadHistory = () => {
+      api.listConsultations(undefined, patient.id)
+        .then(setConsultationHistory)
+        .catch((cause) => setRequestError(cause instanceof Error ? cause.message : "Unable to load patient history"))
+    }
+    loadHistory()
+    window.addEventListener("careplus:data-invalidated", loadHistory)
+    return () => window.removeEventListener("careplus:data-invalidated", loadHistory)
   }, [patient?.id])
 
   React.useEffect(() => {
@@ -242,6 +273,7 @@ export default function DoctorConsultation() {
     setDiagnosis(remoteConsultation.diagnosis ?? "")
     setFindings(remoteConsultation.findings ?? "")
     setFollowUp(remoteConsultation.followUpDate?.slice(0, 10) ?? "")
+    setFollowUpInstructions(remoteConsultation.followUpInstructions ?? "")
     setReferral(remoteConsultation.referral ?? "")
     setStatus(remoteConsultation.prescriptionStatus === "DRAFT" ? "Draft" : "Signed")
     setCompleted(remoteConsultation.prescriptionStatus === "COMPLETED")
@@ -251,7 +283,7 @@ export default function DoctorConsultation() {
   const locked = status === "Signed" || (remoteConsultation !== null && remoteConsultation.prescriptionStatus !== "DRAFT")
   const draftSnapshot = JSON.stringify({
     vitals, chiefComplaint, clinicalNotes, diagnosis, findings, prescriptions,
-    labRecs, ultrasoundRecs, followUp, referral, refillNumber, followUpAppointment,
+    labRecs, ultrasoundRecs, followUp, followUpInstructions, referral, refillNumber, followUpAppointment,
   })
 
   React.useEffect(() => {
@@ -342,6 +374,7 @@ export default function DoctorConsultation() {
   }
   if (!patient) return <Card><CardContent className="flex flex-col gap-4 p-6"><p role="alert" className="text-sm text-[var(--cp-critical)]">Patient details could not be loaded for this appointment.</p><div className="flex gap-2"><Button onClick={() => setRetryKey((key) => key + 1)}>Retry</Button><Button variant="outline" onClick={() => navigate("/dashboard")}>Go Back to Dashboard</Button></div></CardContent></Card>
 
+  const patientAllergies = clinicalSummary?.allergies ?? patient.allergies
   const vitalErrors = validateVitals(vitals)
   const bmi = vitals.weight && vitals.heightCm
     ? Number(vitals.weight) / (Number(vitals.heightCm) / 100) ** 2
@@ -353,6 +386,10 @@ export default function DoctorConsultation() {
     setPrescriptions((p) => [...p, { id: generateId("rx"), medicine: "", doseAmount: "", doseUnit: "tablet", route: "Oral", frequencyCode: "OD", durationValue: "", durationUnit: "days", instructions: "" }])
   }
   function updateRow(id: string, patch: Partial<PrescriptionItem>) {
+    setPrescriptionErrors((current) => {
+      const { [id]: _removed, ...remaining } = current
+      return remaining
+    })
     setPrescriptions((p) => {
       const updated = p.map((r) => (r.id === id ? { ...r, ...patch } : r))
       setDuplicateMedicineError(hasDuplicateMedicine(updated.map((row) => ({ medicineId: row.medicineId, medicineName: row.medicine.trim() }))) ? "A medicine can only be added once to a prescription." : "")
@@ -360,7 +397,7 @@ export default function DoctorConsultation() {
     })
   }
   function confirmMedicineAllergy(rowId: string, medicineName: string) {
-    const matches = getMedicationAllergyMatches(patient!.allergies, medicineName)
+    const matches = getMedicationAllergyMatches(patientAllergies, medicineName)
     if (!matches.length) return true
     if (!window.confirm(`Patient is allergic to ${matches.join(", ")}. Prescribe anyway?`)) {
       updateRow(rowId, { medicine: "", medicineId: undefined })
@@ -370,11 +407,51 @@ export default function DoctorConsultation() {
     return true
   }
   function removeRow(id: string) {
+    setPrescriptionErrors((current) => {
+      const { [id]: _removed, ...remaining } = current
+      return remaining
+    })
     setPrescriptions((p) => {
       const updated = p.filter((r) => r.id !== id)
       setDuplicateMedicineError(hasDuplicateMedicine(updated.map((row) => ({ medicineId: row.medicineId, medicineName: row.medicine.trim() }))) ? "A medicine can only be added once to a prescription." : "")
       return updated
     })
+  }
+  async function saveClinicalHistory() {
+    if (!patient?.id) {
+      setClinicalSummaryError("Patient details are unavailable. Reload the consultation and try again.")
+      return
+    }
+    setSavingHistory(true)
+    setClinicalSummaryError("")
+    try {
+      const updated = await api.updatePatientClinicalHistory(patient.id, {
+        allergies: allergyDraft.split(",").map((item) => item.trim()).filter(Boolean),
+        chronicConditions: chronicConditionsDraft.split(",").map((item) => item.trim()).filter(Boolean),
+      })
+      setClinicalSummary((current) => current ? { ...current, ...updated } : current)
+      setHistoryEditing(false)
+    } catch (cause) {
+      setClinicalSummaryError(cause instanceof Error ? cause.message : "Clinical history could not be saved.")
+    } finally {
+      setSavingHistory(false)
+    }
+  }
+  function repeatPreviousPrescription() {
+    const medicinesToRepeat = clinicalSummary?.lastPrescription?.medicines ?? []
+    if (!medicinesToRepeat.length) return
+    setPrescriptions(medicinesToRepeat.map((medicine) => ({
+      id: generateId("rx"),
+      medicine: medicine.name,
+      medicineId: medicine.medicineId ?? undefined,
+      doseAmount: medicine.doseAmount === null ? "" : String(medicine.doseAmount),
+      doseUnit: medicine.doseUnit,
+      route: medicine.route || "Oral",
+      frequencyCode: medicine.frequencyCode || "OD",
+      durationValue: String(medicine.durationValue),
+      durationUnit: medicine.durationUnit === "weeks" || medicine.durationUnit === "months" ? medicine.durationUnit : "days",
+      instructions: "",
+    })))
   }
   function toggleLab(test: string) {
     setLabRecs((l) => (l.includes(test) ? l.filter((t) => t !== test) : [...l, test]))
@@ -393,7 +470,7 @@ export default function DoctorConsultation() {
       doctorName: appointment?.doctorName ?? "",
       date: existing?.date ?? new Date().toISOString(),
       vitals, chiefComplaint, clinicalNotes, diagnosis, prescriptions, labRecommendations: labRecs,
-      followUpDate: followUp || undefined, referral: referral || undefined,
+      followUpDate: followUp || undefined, followUpInstructions: followUpInstructions || undefined, referral: referral || undefined,
       status: finalStatus,
       signedAt: finalStatus === "Signed" ? new Date().toISOString() : existing?.signedAt,
     }
@@ -420,6 +497,7 @@ export default function DoctorConsultation() {
       findings: findings || undefined,
       clinicalNotes: clinicalNotes || undefined,
       followUpDate: followUp || undefined,
+      followUpInstructions: followUpInstructions || undefined,
       referral: referral || undefined,
     }
   }
@@ -447,13 +525,20 @@ export default function DoctorConsultation() {
         toast({ title: "Duplicate medicine", description: "A medicine can only be added once to a prescription.", variant: "error" })
         return
       }
+      const unselectedMedicineIndex = prescriptions.findIndex((item) => !item.medicine.trim() || !item.medicineId)
+      if (unselectedMedicineIndex !== -1) {
+        const item = prescriptions[unselectedMedicineIndex]
+        setPrescriptionErrors({ [item.id]: `Medicine ${unselectedMedicineIndex + 1}: medicine is missing from the catalog.` })
+        return
+      }
+      setPrescriptionErrors({})
       if (prescriptions.length === 0 || prescriptions.some((item) => !item.medicine.trim() || !Number(item.doseAmount) || !item.doseUnit || !item.frequencyCode || !Number(item.durationValue) || !item.durationUnit)) {
         toast({ title: "Prescription details required", description: "Add a medicine, valid dose, frequency, and duration before signing.", variant: "error" })
         return
       }
       const confirmedOverrides = [...allergyOverrides]
       for (const item of prescriptions) {
-        const matches = getMedicationAllergyMatches(patient!.allergies, item.medicine)
+        const matches = getMedicationAllergyMatches(patientAllergies, item.medicine)
         if (!matches.length || confirmedOverrides.some((name) => normalizeMedicineName(name) === normalizeMedicineName(item.medicine))) continue
         if (!window.confirm(`Patient is allergic to ${matches.join(", ")}. Prescribe anyway?`)) return
         confirmedOverrides.push(item.medicine)
@@ -465,7 +550,7 @@ export default function DoctorConsultation() {
       const existingPrescription = remotePrescription ?? (await api.listPrescriptions()).find((item) => item.consultationId === consultation.id)
       const prescription = existingPrescription ?? await api.createPrescription({
         consultationId: consultation.id,
-        padData: { visitNumber: appointment?.token?.toString(), visitDate: getHospitalDateKey(), visitTime: appointment?.time, relationship: "", patientAddress: patient!.address, patientContact: patient!.phone, patientAge: patient!.age, patientGender: patient!.gender.toUpperCase() as "MALE" | "FEMALE" | "OTHER", patientWeight: vitals.weight, vitals: { bp_systolic: vitals.systolic, bp_diastolic: vitals.diastolic, pulse: vitals.pulse, temperature: vitals.temperature, temperature_unit: vitals.temperatureUnit, respiratory_rate: vitals.respiratoryRate, weight: vitals.weight, oxygen_saturation: vitals.spo2, height_cm: vitals.heightCm }, allergies: patient!.allergies.join(", "), presentingComplaints: chiefComplaint, history: patient!.notes, findings, investigations: [...labRecs.map((id) => labTests.find((test) => test.id === id)?.testName ?? id), ...ultrasoundRecs].join(", "), refillNumber },
+        padData: { visitNumber: appointment?.token?.toString(), visitDate: getHospitalDateKey(), visitTime: appointment?.time, relationship: "", patientAddress: patient!.address, patientContact: patient!.phone, patientAge: patient!.age, patientGender: patient!.gender.toUpperCase() as "MALE" | "FEMALE" | "OTHER", patientWeight: vitals.weight, vitals: { bp_systolic: vitals.systolic, bp_diastolic: vitals.diastolic, pulse: vitals.pulse, temperature: vitals.temperature, temperature_unit: vitals.temperatureUnit, respiratory_rate: vitals.respiratoryRate, weight: vitals.weight, oxygen_saturation: vitals.spo2, height_cm: vitals.heightCm }, allergies: patientAllergies.join(", "), presentingComplaints: chiefComplaint, history: patient!.notes, findings, investigations: [...labRecs.map((id) => labTests.find((test) => test.id === id)?.testName ?? id), ...ultrasoundRecs].join(", "), refillNumber },
         items: prescriptions.map((item) => ({ medicineId: item.medicineId, isCatalogItem: Boolean(item.medicineId), medicineName: item.medicine.trim(), doseAmount: Number(item.doseAmount), doseUnit: item.doseUnit!, route: item.route, frequencyCode: item.frequencyCode!, durationValue: Number(item.durationValue), durationUnit: item.durationUnit!, instructions: item.instructions?.trim() || undefined })),
         allergyOverrides: confirmedOverrides,
       })
@@ -558,14 +643,28 @@ export default function DoctorConsultation() {
     if (!completed || status !== "Signed") return
     const currentPatient = patient
     if (!currentPatient) return
+
+    // Ensure remote prescription is fully loaded before rendering print
+    let activePrescription = remotePrescription
+    if (!activePrescription && remoteConsultation) {
+      try {
+        const items = await api.listPrescriptions()
+        const found = items.find((item) => item.consultationId === remoteConsultation.id) ?? null
+        if (found) {
+          activePrescription = found
+          setRemotePrescription(found)
+        }
+      } catch {}
+    }
+
     const printWindow = window.open("", "_blank", "width=900,height=1000")
     if (!printWindow) return
-    const prescription = remotePrescription
+    const prescription = activePrescription
     const refNo = prescription?.id ?? remoteConsultation?.id ?? activeAppointmentId ?? "PRESCRIPTION"
     const qrCode = await QRCode.toDataURL(refNo, { width: 150, margin: 1 })
     const esc = (value: unknown) => String(value ?? "-").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character)
     const value = (text: unknown) => esc(text || "-")
-    const items = remotePrescription?.items ?? prescriptions
+    const items = activePrescription?.items ?? prescriptions
     const rows = items.map((item) => {
       const remoteItem = "medicineName" in item
       const medicineName = remoteItem ? item.medicineName : item.medicine
@@ -592,6 +691,8 @@ export default function DoctorConsultation() {
     ].filter(Boolean).join(" | ")
     const allergySummary = currentPatient.allergies.length ? currentPatient.allergies.join(", ") : "No known allergies"
     const relationship = currentPatient.emergencyContact ? `S/o D/o W/o: ${currentPatient.emergencyContact}` : ""
+    const patientGender = currentPatient.gender ? (currentPatient.gender.toUpperCase() === "MALE" ? "Male" : currentPatient.gender.toUpperCase() === "FEMALE" ? "Female" : currentPatient.gender.toUpperCase() === "OTHER" ? "Other" : currentPatient.gender) : "-"
+
     const assetDataUrl = async (url?: string | null) => {
       if (!url) return null
       try {
@@ -644,11 +745,11 @@ export default function DoctorConsultation() {
     }
 
     printWindow.document.write(`<html><head><title>Prescription - ${value(currentPatient.name)}</title><style>
-      @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#17212b;margin:0;font-size:10px;line-height:1.25}.sheet{max-width:190mm;margin:auto}.header{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-bottom:2px solid #1d6b63;padding-bottom:7px}.hospital h1{font-size:21px;color:#1d6b63;margin:0 0 3px}.hospital p,.doctor p{margin:1px 0}.doctor{text-align:right}.doctor h2{font-size:15px;margin:0 0 3px;color:#1d6b63}.qr{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:4px}.qr img{width:50px;height:50px}.ref{font-size:9px;word-break:break-all}.patient-bar{margin:7px 0;padding:6px 8px;background:#e7f3f1;border:1px solid #acd3cd;border-radius:3px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px 10px}.patient-bar strong{color:#0f554e}.columns{display:grid;grid-template-columns:34% 66%;gap:10px;margin-top:7px}.section{margin-bottom:8px}.section h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#1d6b63;border-bottom:1px solid #b9cfcc;padding-bottom:2px;margin:0 0 4px}.section p{margin:2px 0;white-space:pre-wrap}.vitals{display:grid;grid-template-columns:1fr 1fr;gap:2px}.vital{border:1px solid #d5e2e0;padding:3px}.vital b{display:block;font-size:8px;color:#55706d}.rx-table{width:100%;border-collapse:collapse;table-layout:fixed}.rx-table th,.rx-table td{text-align:left;border-bottom:1px solid #d5e2e0;padding:4px 3px;vertical-align:top;overflow-wrap:anywhere}.rx-table th{background:#f0f6f5;font-size:9px}.footer{border-top:1px solid #b9cfcc;margin-top:8px;padding-top:7px;display:grid;grid-template-columns:1fr 1fr;gap:10px;break-inside:avoid;page-break-inside:avoid}.stamp-box{height:55px;width:130px;border:1px dashed #91aaa6;display:flex;align-items:center;justify-content:center;color:#718784;font-size:9px}.signatures{display:flex;justify-content:flex-end;gap:12px;text-align:center}.signature{min-width:95px}.profile-image{height:45px;max-width:115px;object-fit:contain;display:block;margin:auto}.signature-line{height:45px;border-bottom:1px solid #7f9995}.bottom{grid-column:1/-1;border-top:1px solid #d5e2e0;margin-top:4px;padding-top:5px;display:flex;justify-content:space-between;gap:8px;font-size:9px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+      @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#17212b;margin:0;font-size:10px;line-height:1.25}.sheet{max-width:190mm;margin:auto}.header{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-bottom:2px solid #1d6b63;padding-bottom:7px}.hospital h1{font-size:21px;color:#1d6b63;margin:0 0 3px}.hospital p,.doctor p{margin:1px 0}.doctor{text-align:right}.doctor h2{font-size:15px;margin:0 0 3px;color:#1d6b63}.qr{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:4px}.qr img{width:50px;height:50px}.ref{font-size:9px;word-break:break-all}.patient-bar{margin:7px 0;padding:6px 8px;background:#e7f3f1;border:1px solid #acd3cd;border-radius:3px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px 10px}.patient-bar strong{color:#0f554e}.columns{display:grid;grid-template-columns:34% 66%;gap:10px;margin-top:7px}.section{margin-bottom:8px}.section h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#1d6b63;border-bottom:1px solid #b9cfcc;padding-bottom:2px;margin:0 0 4px}.section p{margin:2px 0;white-space:pre-wrap}.vitals{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:2px 0}.vital{border:1px solid #d5e2e0;border-radius:2px;padding:2px 3px;font-size:8.5px;line-height:1.1;background:#fafcfb}.vital b{display:block;font-size:7.5px;color:#4c6b67;margin-bottom:1px}.rx-table{width:100%;border-collapse:collapse;table-layout:fixed}.rx-table th,.rx-table td{text-align:left;border-bottom:1px solid #d5e2e0;padding:4px 3px;vertical-align:top;overflow-wrap:anywhere}.rx-table th{background:#f0f6f5;font-size:9px}.footer{border-top:1px solid #b9cfcc;margin-top:8px;padding-top:7px;display:grid;grid-template-columns:1fr 1fr;gap:10px;break-inside:avoid;page-break-inside:avoid}.stamp-box{height:55px;width:130px;border:1px dashed #91aaa6;display:flex;align-items:center;justify-content:center;color:#718784;font-size:9px}.signatures{display:flex;justify-content:flex-end;gap:12px;text-align:center}.signature{min-width:95px}.profile-image{height:45px;max-width:115px;object-fit:contain;display:block;margin:auto}.signature-line{height:45px;border-bottom:1px solid #7f9995}.bottom{grid-column:1/-1;border-top:1px solid #d5e2e0;margin-top:4px;padding-top:5px;display:flex;justify-content:space-between;gap:8px;font-size:9px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
     </style></head><body><main class="sheet">
       <header class="header"><div class="hospital">${hospitalProfile.logoUrl ? `<img src="${esc(apiAssetUrl(hospitalProfile.logoUrl))}" alt="" style="max-height:42px;max-width:150px;object-fit:contain">` : ""}<h1>${value(hospitalProfile.name)}</h1>${hospitalProfile.address ? `<p>${value(hospitalProfile.address)}</p>` : ""}${hospitalProfile.phone || hospitalProfile.email ? `<p>${value(hospitalProfile.phone)}${hospitalProfile.email ? ` | ${value(hospitalProfile.email)}` : ""}</p>` : ""}</div><div class="doctor"><h2>${value(doctorName)}</h2><p>${value(doctorProfile?.qualification)}</p><p>${value(doctorProfile?.specialization)}</p>${doctorRegistrationNumbers ? `<p>${value(doctorRegistrationNumbers)}</p>` : ""}<div class="qr"><div class="ref">Ref No.<br><strong>${value(refNo)}</strong></div><img src="${qrCode}" alt="Verification QR code"></div></div></header>
       <section class="patient-bar"><div><strong>Patient:</strong> ${value(currentPatient.name)}</div><div><strong>${value(relationship)}</strong></div><div><strong>Visit No.:</strong> ${value(appointment?.token)}</div><div><strong>Date:</strong> ${value(formatDate(appointment?.date ?? new Date().toISOString()))}</div><div><strong>Time:</strong> ${value(appointment?.time)}</div><div><strong>Address:</strong> ${value(currentPatient.address)}</div><div><strong>Contact:</strong> ${value(currentPatient.phone)}</div><div><strong>MR No.:</strong> ${value(currentPatient.mrNumber)}</div></section>
-      <div class="columns"><aside><section class="section"><h3>Vitals</h3><div class="vitals"><div class="vital"><b>BP (mmHg)</b>${value(vitals.systolic && vitals.diastolic ? `${vitals.systolic}/${vitals.diastolic}` : "")}</div><div class="vital"><b>Pulse (bpm)</b>${value(vitals.pulse)}</div><div class="vital"><b>Temperature</b>${value(vitals.temperature ? `${vitals.temperature} ┬░${vitals.temperatureUnit}` : "")}</div><div class="vital"><b>RR (/min)</b>${value(vitals.respiratoryRate)}</div><div class="vital"><b>Weight (kg)</b>${value(vitals.weight)}</div><div class="vital"><b>SpO2 (%)</b>${value(vitals.spo2)}</div><div class="vital"><b>Height (cm)</b>${value(vitals.heightCm)}</div><div class="vital"><b>BMI</b>${value(vitals.weight && vitals.heightCm ? (Number(vitals.weight) / (Number(vitals.heightCm) / 100) ** 2).toFixed(1) : "")}</div></div></section><section class="section"><h3>Allergies</h3><p>${value(allergySummary)}</p></section><section class="section"><h3>Presenting Complaints</h3><p>${value(chiefComplaint)}</p></section><section class="section"><h3>History</h3><p>${value(currentPatient.notes)}</p></section><section class="section"><h3>Findings</h3><p>${value(findings)}</p></section><section class="section"><h3>Investigations</h3><p>${value([tests, ultrasound].filter(Boolean).join(", "))}</p></section></aside><section><section class="section"><h3>Patient Assessment</h3><p><strong>Age:</strong> ${value(currentPatient.age)} &nbsp; <strong>Gender:</strong> ${value(currentPatient.gender)} &nbsp; <strong>Weight:</strong> ${value(vitals.weight)}</p></section><section class="section"><h3>Provisional / Diagnosis</h3><p>${value(diagnosis)}</p></section><section class="section"><h3>Rx</h3><table class="rx-table"><thead><tr><th>Medicine</th><th>Dose</th><th>Route</th><th>Frequency</th><th>Duration</th><th>Instructions</th></tr></thead><tbody>${rows || `<tr><td colspan="6">No medicines prescribed</td></tr>`}</tbody></table></section></section></div>
+      <div class="columns"><aside><section class="section"><h3>Vitals</h3><div class="vitals"><div class="vital"><b>BP (mmHg)</b>${value(vitals.systolic && vitals.diastolic ? `${vitals.systolic}/${vitals.diastolic}` : "")}</div><div class="vital"><b>Pulse (bpm)</b>${value(vitals.pulse)}</div><div class="vital"><b>Temperature</b>${value(vitals.temperature ? `${vitals.temperature} °${vitals.temperatureUnit}` : "")}</div><div class="vital"><b>RR (/min)</b>${value(vitals.respiratoryRate)}</div><div class="vital"><b>Weight (kg)</b>${value(vitals.weight)}</div><div class="vital"><b>SpO2 (%)</b>${value(vitals.spo2)}</div><div class="vital"><b>Height (cm)</b>${value(vitals.heightCm)}</div><div class="vital"><b>BMI</b>${value(vitals.weight && vitals.heightCm ? (Number(vitals.weight) / (Number(vitals.heightCm) / 100) ** 2).toFixed(1) : "")}</div></div></section><section class="section"><h3>Allergies</h3><p>${value(allergySummary)}</p></section><section class="section"><h3>Presenting Complaints</h3><p>${value(chiefComplaint)}</p></section><section class="section"><h3>History</h3><p>${value(currentPatient.notes)}</p></section><section class="section"><h3>Findings</h3><p>${value(findings)}</p></section><section class="section"><h3>Investigations</h3><p>${value([tests, ultrasound].filter(Boolean).join(", "))}</p></section></aside><section><section class="section"><h3>Patient Assessment</h3><p><strong>Age:</strong> ${value(currentPatient.age)} &nbsp; <strong>Gender:</strong> ${value(patientGender)} &nbsp; <strong>Weight:</strong> ${value(vitals.weight)}</p></section><section class="section"><h3>Provisional / Diagnosis</h3><p>${value(diagnosis)}</p></section><section class="section"><h3>Rx</h3><table class="rx-table"><thead><tr><th>Medicine</th><th>Dose</th><th>Route</th><th>Frequency</th><th>Duration</th><th>Instructions</th></tr></thead><tbody>${rows || `<tr><td colspan="6">No medicines prescribed</td></tr>`}</tbody></table></section>${(followUp || followUpInstructions) ? `<section class="section"><h3>Follow-up</h3><p><strong>Next Visit:</strong> ${followUp ? value(formatDate(followUp)) : "As advised"}</p>${followUpInstructions ? `<p><strong>Instructions:</strong> ${value(followUpInstructions)}</p>` : ""}</section>` : ""}</section></div>
       <footer class="footer">${dispensingStamp ? `<div><p><strong>Dispensing Stamp</strong></p><div class="stamp-box">${value(dispensingStamp)}</div></div>` : ""}${signatureBlocks ? `<div class="signatures">${signatureBlocks}</div>` : ""}<div class="bottom"><span>${value(hospitalProfile.refillText || `Refills: ${refillNumber}`)} | Refill selected: ${refillNumber}</span><span>${value(hospitalProfile.phone)} | ${value(hospitalProfile.clinicDaysTimings)}</span><span>Signed: ${value(new Date(signedAt).toLocaleString())}</span></div></footer>
     </main></body></html>`)
     printWindow.document.close()
@@ -686,22 +787,41 @@ export default function DoctorConsultation() {
         </div>
       )}
 
-      <Card className={cn("border-l-4", patient.allergies.length > 0 ? "border-l-[var(--cp-critical)]" : "border-l-[var(--cp-primary)]")}>
+      <Card className={cn("border-l-4", patientAllergies.length > 0 ? "border-l-[var(--cp-critical)]" : "border-l-[var(--cp-primary)]")}>
         <CardHeader className="pb-2"><CardTitle>Patient Summary</CardTitle></CardHeader>
         <CardContent className="p-4 pt-0">
           <div className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Allergies</p><p className={patient.allergies.length ? "font-semibold text-[var(--cp-critical)]" : ""}>{patient.allergies.length ? patient.allergies.join(", ") : "No known allergies"}</p></div>
-            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Chronic conditions / history</p><p>{patient.notes || "None recorded"}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Allergies</p><p className={patientAllergies.length ? "font-semibold text-[var(--cp-critical)]" : ""}>{patientAllergies.length ? patientAllergies.join(", ") : "No known allergies"}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Chronic conditions / history</p><p>{clinicalSummary?.chronicConditions.join(", ") || clinicalSummary?.medicalHistory || patient.notes || "None recorded"}</p></div>
             <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Last visit</p><p>{patient.lastVisit ? formatDate(patient.lastVisit) : lastVisitRecord?.updatedAt ? formatDate(lastVisitRecord.updatedAt) : "No previous visit"}</p></div>
             <div><p className="text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Last recorded vitals</p><p>{lastVitals.length ? lastVitals.join(" · ") : "No previous vitals"}</p></div>
           </div>
           <button onClick={() => setHistoryOpen((v) => !v)} className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[var(--cp-primary)] hover:bg-[var(--cp-primary-light)]">
             Full medical history {historyOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
+          <Button className="ml-2 mt-3" size="sm" variant="outline" onClick={() => { setHistoryOpen(true); setHistoryEditing(true) }}>Edit history</Button>
           {historyOpen && <div className="mt-2 rounded-lg bg-[var(--cp-bg)] p-3 text-sm text-[var(--cp-ink-soft)]">
-            <p>Blood group: {formatBloodGroup(patient.bloodGroup)}. {patient.notes || "No additional history recorded."}</p>
-            {consultationHistory.length > 0 && <ul className="mt-2 flex flex-col gap-1">{consultationHistory.map((visit) => <li key={visit.id}>{visit.updatedAt ? formatDate(visit.updatedAt) : "Visit"}{visit.chiefComplaint ? ` · ${visit.chiefComplaint}` : ""}{visit.diagnosis ? ` · ${visit.diagnosis}` : ""}</li>)}</ul>}
+            {clinicalSummaryError ? <div role="alert" className="flex items-center gap-2 text-[var(--cp-critical)]"><span>{clinicalSummaryError}</span><Button size="sm" variant="outline" onClick={() => setClinicalSummaryRetry((value) => value + 1)}>Retry</Button></div> : !clinicalSummary ? <p role="status">Loading clinical history…</p> : <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p>Blood group: {formatBloodGroup(patient.bloodGroup)}. {clinicalSummary.medicalHistory || patient.notes || "No additional history recorded."}</p>
+                {historyEditing && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setHistoryEditing(false)}>Cancel</Button><Button size="sm" disabled={savingHistory} onClick={() => void saveClinicalHistory()}>{savingHistory ? "Saving..." : "Save history"}</Button></div>}
+              </div>
+              {historyEditing && <div className="mb-3 grid gap-2 sm:grid-cols-2">
+                <div><Label htmlFor="edit-patient-allergies">Allergies</Label><Input id="edit-patient-allergies" aria-label="Edit patient allergies" value={allergyDraft} onChange={(event) => setAllergyDraft(event.target.value)} /></div>
+                <div><Label htmlFor="edit-patient-conditions">Chronic conditions</Label><Input id="edit-patient-conditions" aria-label="Edit patient chronic conditions" value={chronicConditionsDraft} onChange={(event) => setChronicConditionsDraft(event.target.value)} /></div>
+              </div>}
+              {clinicalSummary.visits.length > 0 && <ul className="mb-3 flex flex-col gap-1">{clinicalSummary.visits.map((visit) => <li key={visit.appointmentId}>{formatDate(visit.date)}{visit.diagnosis ? ` · ${visit.diagnosis}` : ""}</li>)}</ul>}
+            </>}
           </div>}
+          {clinicalSummary?.labResults.length || clinicalSummary?.ultrasounds.length ? <details className="mt-2 rounded-lg border border-[var(--cp-border)] p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Recent labs &amp; ultrasounds</summary>
+            <ul className="mt-2 flex flex-col gap-1">{clinicalSummary.labResults.map((item, index) => <li key={`lab-${index}`}>{item.test}{item.result ? ` · ${item.result}` : ""}</li>)}{clinicalSummary.ultrasounds.map((item) => <li key={item.id}>{item.type}{item.result ? ` · ${item.result}` : ""}</li>)}</ul>
+          </details> : null}
+          {clinicalSummary?.previouslyPrescribedMedicines.length ? <details className="mt-2 rounded-lg border border-[var(--cp-border)] p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Previous medicines</summary>
+            <ul className="mt-2 flex flex-col gap-1">{clinicalSummary.previouslyPrescribedMedicines.map((item) => <li key={`${item.medicineId ?? item.name}-${item.date}`}>{item.name} · {item.dose} · {item.frequency} · {item.duration}</li>)}</ul>
+            <Button className="mt-2" size="sm" variant="outline" onClick={repeatPreviousPrescription}>Repeat last prescription</Button>
+          </details> : null}
         </CardContent>
       </Card>
 
@@ -840,11 +960,13 @@ export default function DoctorConsultation() {
                       value={row.medicine}
                       onChange={(e) => { updateRow(row.id, { medicine: e.target.value, medicineId: undefined }); setMedicineSearch(e.target.value); setAutocompleteIdx(idx) }}
                       onFocus={() => setAutocompleteIdx(idx)}
-                      onBlur={() => { setTimeout(() => setAutocompleteIdx(null), 150); if (row.medicine.trim()) confirmMedicineAllergy(row.id, row.medicine.trim()) }}
+                      onBlur={() => setTimeout(() => setAutocompleteIdx(null), 150)}
                       placeholder="Start typing…"
                       aria-label={`Medicine ${idx + 1}`}
+                      aria-invalid={Boolean(prescriptionErrors[row.id])}
                     />
-                    {getMedicationAllergyMatches(patient.allergies, row.medicine).length > 0 && <p className="mt-1 text-xs font-medium text-[var(--cp-critical)]">Allergy match: {getMedicationAllergyMatches(patient.allergies, row.medicine).join(", ")}</p>}
+                    {prescriptionErrors[row.id] && <p role="alert" className="mt-1 text-xs text-[var(--cp-critical)]">{prescriptionErrors[row.id]}</p>}
+                    {getMedicationAllergyMatches(patientAllergies, row.medicine).length > 0 && <p className="mt-1 text-xs font-medium text-[var(--cp-critical)]">Allergy match: {getMedicationAllergyMatches(patientAllergies, row.medicine).join(", ")}</p>}
                     {autocompleteIdx === idx && row.medicine && medicines.length > 0 && (
                       <ul className="absolute z-20 mt-1 max-h-40 w-full overflow-y-auto rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] shadow-lg">
                         {medicines.map((medicine) => {
@@ -882,7 +1004,7 @@ export default function DoctorConsultation() {
                       </ul>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-1"><div><Label htmlFor={`dose-${row.id}`}>Dose</Label><Input id={`dose-${row.id}`} autoComplete="off" type="number" min="0.1" step="0.1" disabled={locked} value={row.doseAmount ?? ""} onChange={(e) => updateRow(row.id, { doseAmount: e.target.value })} placeholder="1" /></div><div><Label htmlFor={`dose-unit-${row.id}`}>Unit</Label><Select id={`dose-unit-${row.id}`} autoComplete="off" disabled={locked} value={row.doseUnit ?? "tablet"} onChange={(e) => updateRow(row.id, { doseUnit: e.target.value })}>{DOSE_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</Select></div></div>
+                  <div className="grid grid-cols-2 gap-1"><div><Label htmlFor={`dose-${row.id}`}>Dose</Label><Input id={`dose-${row.id}`} autoComplete="off" type="number" min="0.1" step="0.1" disabled={locked} value={row.doseAmount ?? ""} onChange={(e) => updateRow(row.id, { doseAmount: e.target.value })} placeholder="1" /></div><div><Label htmlFor={`dose-unit-${row.id}`}>Unit</Label><Select id={`dose-unit-${row.id}`} autoComplete="off" disabled={locked} value={row.doseUnit ?? "tablet"} onChange={(e) => updateRow(row.id, { doseUnit: e.target.value })} className="min-w-[7rem]">{DOSE_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</Select></div></div>
                   <div><Label htmlFor={`route-${row.id}`}>Route</Label>
                     <Select id={`route-${row.id}`} autoComplete="off" disabled={locked} value={row.route} onChange={(e) => updateRow(row.id, { route: e.target.value })}>
                       {ROUTE_OPTIONS.map((route) => <option key={route} value={route}>{route}</option>)}
@@ -890,7 +1012,7 @@ export default function DoctorConsultation() {
                   </div>
                   <div><Label htmlFor={`frequency-${row.id}`}>Frequency</Label><Select id={`frequency-${row.id}`} autoComplete="off" disabled={locked} value={row.frequencyCode ?? "OD"} onChange={(e) => updateRow(row.id, { frequencyCode: e.target.value, legacyFrequency: undefined })}>{FREQUENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code} — {option.description}</option>)}</Select>{row.legacyFrequency && <p className="mt-1 text-xs text-[var(--cp-ink-soft)]">Legacy value: {row.legacyFrequency}</p>}</div>
                   <div className="flex items-end gap-2">
-                    <div className="grid flex-1 grid-cols-2 gap-1"><div><Label htmlFor={`duration-${row.id}`}>Duration</Label><Input id={`duration-${row.id}`} autoComplete="off" type="number" min="1" step="1" disabled={locked} value={row.durationValue ?? ""} onChange={(e) => updateRow(row.id, { durationValue: e.target.value })} placeholder="5" /></div><div><Label htmlFor={`duration-unit-${row.id}`}>Unit</Label><Select id={`duration-unit-${row.id}`} autoComplete="off" disabled={locked} value={row.durationUnit ?? "days"} onChange={(e) => updateRow(row.id, { durationUnit: e.target.value as PrescriptionItem["durationUnit"] })}>{DURATION_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</Select></div></div>
+                    <div className="grid flex-1 grid-cols-2 gap-1"><div><Label htmlFor={`duration-${row.id}`}>Duration</Label><Input id={`duration-${row.id}`} autoComplete="off" type="number" min="1" step="1" disabled={locked} value={row.durationValue ?? ""} onChange={(e) => updateRow(row.id, { durationValue: e.target.value })} placeholder="5" /></div><div><Label htmlFor={`duration-unit-${row.id}`}>Unit</Label><Select id={`duration-unit-${row.id}`} autoComplete="off" disabled={locked} value={row.durationUnit ?? "days"} onChange={(e) => updateRow(row.id, { durationUnit: e.target.value as PrescriptionItem["durationUnit"] })} className="min-w-[7rem]">{DURATION_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</Select></div></div>
                     {!locked && <button onClick={() => removeRow(row.id)} aria-label="Remove row" className="mb-0.5 rounded-lg p-2 text-[var(--cp-critical)] hover:bg-[var(--cp-critical-light)]"><Trash2 className="h-4 w-4" /></button>}
                   </div>
                   <div className="sm:col-span-6"><Label>Instructions</Label><Input autoComplete="off" disabled={locked} value={row.instructions ?? ""} onChange={(e) => updateRow(row.id, { instructions: e.target.value })} placeholder="Optional instructions" /><div className="mt-1 flex flex-wrap gap-1">{["After meals", "Before meals", "At bedtime"].map((instruction) => <button key={instruction} type="button" disabled={locked} className="rounded-full border border-[var(--cp-border)] px-2 py-1 text-xs hover:border-[var(--cp-primary)]" onClick={() => updateRow(row.id, { instructions: row.instructions ? `${row.instructions}, ${instruction}` : instruction })}>{instruction}</button>)}</div></div>
@@ -937,8 +1059,19 @@ export default function DoctorConsultation() {
       <Card>
         <CardHeader><CardTitle>Follow-up &amp; Referral</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div><Label htmlFor="fu">Follow-up Date</Label><Input id="fu" type="date" autoComplete="off" disabled={locked} value={followUp} onChange={(e) => setFollowUp(e.target.value)} />{followUp && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" autoComplete="off" disabled={locked} checked={followUpAppointment} onChange={(event) => setFollowUpAppointment(event.target.checked)} />Create follow-up appointment automatically</label>}</div>
-          <div><Label htmlFor="ref">Referral</Label><Input id="ref" autoComplete="off" disabled={locked} value={referral} onChange={(e) => setReferral(e.target.value)} placeholder="e.g. Refer to Nephrology" /></div>
+          <div>
+            <Label htmlFor="fu">Follow-up Date</Label>
+            <Input id="fu" type="date" autoComplete="off" disabled={locked} value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
+            {followUp && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" autoComplete="off" disabled={locked} checked={followUpAppointment} onChange={(event) => setFollowUpAppointment(event.target.checked)} />Create follow-up appointment automatically</label>}
+          </div>
+          <div>
+            <Label htmlFor="fu-instructions">Follow-up Instructions</Label>
+            <Textarea id="fu-instructions" rows={2} autoComplete="off" disabled={locked} value={followUpInstructions} onChange={(e) => setFollowUpInstructions(e.target.value)} placeholder="e.g. Bring lab reports, monitor blood pressure daily" />
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="ref">Referral</Label>
+            <Input id="ref" autoComplete="off" disabled={locked} value={referral} onChange={(e) => setReferral(e.target.value)} placeholder="e.g. Refer to Nephrology" />
+          </div>
         </CardContent>
       </Card>
 

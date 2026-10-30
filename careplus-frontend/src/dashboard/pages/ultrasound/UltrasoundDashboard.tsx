@@ -1,6 +1,6 @@
 import * as React from "react"
-import { useSearchParams } from "react-router-dom"
-import { ScanLine, Plus, RefreshCw, Printer } from "lucide-react"
+import { useNavigate, useSearchParams } from "react-router-dom"
+import { ScanLine, Plus, RefreshCw, Printer, User, Save, CheckCircle } from "lucide-react"
 import { DashboardPageHeader } from "@/dashboard/components/Layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -37,10 +37,12 @@ function UploadedImageCard({ url, caption, onCaptionChange, onRemove }: { url: s
 }
 
 export default function UltrasoundDashboard() {
+  const navigate = useNavigate()
   const { patients, currentUser } = useDashboard()
   const [params, setParams] = useSearchParams()
   const profile = useHospitalProfile()
   const initialPatientId = params.get("patientId") ?? ""
+  const [draftSavedMessage, setDraftSavedMessage] = React.useState("")
   const [orders, setOrders] = React.useState<ApiUltrasoundOrder[]>([])
   const [staff, setStaff] = React.useState<ApiUser[]>([])
   const [selected, setSelected] = React.useState<ApiUltrasoundOrder | null>(null)
@@ -103,6 +105,12 @@ export default function UltrasoundDashboard() {
   }, [sortBy])
 
   React.useEffect(() => { void load() }, [load])
+
+  React.useEffect(() => {
+    const handleInvalidation = () => { void load() }
+    window.addEventListener("careplus:data-invalidated", handleInvalidation)
+    return () => window.removeEventListener("careplus:data-invalidated", handleInvalidation)
+  }, [load])
 
   React.useEffect(() => {
     let active = true
@@ -336,10 +344,11 @@ export default function UltrasoundDashboard() {
     }
     return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
   })
-  const canCreate = currentUser?.role === "doctor" || currentUser?.role === "radiologist"
+  const canCreate = currentUser?.role === "doctor" || currentUser?.role === "radiologist" || currentUser?.role === "admin"
   const isAdmin = currentUser?.role === "admin"
   const isTechnician = currentUser?.role === "ultrasound_tech" || currentUser?.role === "ultrasound_technician"
-  const isReviewer = currentUser?.role === "doctor" || currentUser?.role === "radiologist"
+  const isReviewer = currentUser?.role === "doctor" || currentUser?.role === "radiologist" || currentUser?.role === "admin"
+  const canPerformScan = isReviewer || isTechnician
   const canDeliverOrCancel = currentUser?.role === "admin" || currentUser?.role === "receptionist"
   const statusLabel = (value: string) => ({
     ORDERED: "Ordered", SCHEDULED: "Scheduled", IN_PROGRESS: "In Progress",
@@ -400,6 +409,28 @@ export default function UltrasoundDashboard() {
       setSelected(updated)
       setReviewEditing(false)
       setAmendmentReason("")
+      await load()
+    } catch (cause) {
+      setError(describeApiError(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveDraft = async () => {
+    if (!selected) return
+    setBusy(true)
+    setError("")
+    setDraftSavedMessage("")
+    try {
+      const updated = await api.reviewUltrasound(selected.id, {
+        findings: completeForm.findings.trim(),
+        ...(completeForm.impression.trim() ? { impression: completeForm.impression.trim() } : {}),
+        structuredData: structuredDataForSave(visibleTemplateFields, structuredData),
+      })
+      setSelected(updated)
+      setDraftSavedMessage("Report draft saved.")
+      setTimeout(() => setDraftSavedMessage(""), 4000)
       await load()
     } catch (cause) {
       setError(describeApiError(cause))
@@ -476,7 +507,18 @@ export default function UltrasoundDashboard() {
       <Card><CardContent className="overflow-x-auto p-0"><table className="w-full text-left text-sm"><thead><tr className="border-b border-[var(--cp-border)] text-xs text-[var(--cp-ink-soft)]"><th className="p-4">Patient</th><th className="p-4">Exam</th><th className="p-4">Priority</th><th className="p-4">Scheduled</th><th className="p-4">Technician</th><th className="p-4">Status</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="cursor-pointer border-b border-[var(--cp-border)] hover:bg-[var(--cp-bg)]" onClick={() => setSelected(order)}><td className="p-4 font-medium">{order.patient?.firstName} {order.patient?.lastName}<span className="block text-xs text-[var(--cp-ink-soft)]">{order.patient?.mrNumber}</span></td><td className="p-4">{order.examType}</td><td className="p-4"><StatusBadge status={priorityLabel(order.priority)} tone={order.priority === "ROUTINE" ? "info" : "critical"} /></td><td className="p-4">{order.scheduledAt ? formatDateTime(order.scheduledAt) : "Not scheduled"}</td><td className="p-4">{order.technician?.name ?? "Unassigned"}</td><td className="p-4"><StatusBadge status={statusLabel(order.status)} /></td></tr>)}</tbody></table>{loading ? <div className="p-8 text-center text-sm text-[var(--cp-ink-soft)]">Loading ultrasound orders...</div> : visibleOrders.length === 0 && <div className="p-8 text-center text-sm text-[var(--cp-ink-soft)]"><ScanLine className="mx-auto mb-2 h-7 w-7" />No ultrasound orders found.</div>}</CardContent></Card>
 
       {selected && <Card><CardContent className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{selected.examType}</h2><p className="text-sm text-[var(--cp-ink-soft)]">{selected.patient?.firstName} {selected.patient?.lastName} · {selected.patient?.mrNumber}</p></div><div className="flex flex-wrap items-center gap-2"><StatusBadge status={statusLabel(selected.status)} />{selected.invoice && <a className="rounded-lg border border-[var(--cp-border)] px-3 py-2 text-sm font-medium text-[var(--cp-primary)]" href={`/dashboard/billing/${encodeURIComponent(selected.invoice.id)}`}>Invoice {selected.invoice.invoiceNumber} · {selected.invoice.status}</a>}{["REPORTED", "VERIFIED", "DELIVERED"].includes(selected.status) && <><Button size="sm" variant="outline" disabled={busy || printRequested} onClick={() => void recordAndPrint()}><Printer className="h-4 w-4" /> Print Report</Button><Button size="sm" variant="outline" disabled={busy || printRequested} onClick={() => void recordAndPrint()}>Save as PDF</Button><Button size="sm" variant="outline" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent("Your ultrasound report is ready. Please contact the hospital to obtain a copy.")}`, "_blank", "noopener,noreferrer")}>Share via WhatsApp</Button></>}</div></div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold">{selected.examType}</h2>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              <p className="text-sm text-[var(--cp-ink-soft)]">{selected.patient?.firstName} {selected.patient?.lastName} · {selected.patient?.mrNumber}</p>
+              <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => navigate(`/dashboard/patients/${encodeURIComponent(selected.patient?.mrNumber || selected.patientId)}`)}>
+                <User className="h-3.5 w-3.5 mr-1" /> Open Patient Record
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2"><StatusBadge status={statusLabel(selected.status)} />{selected.invoice && <a className="rounded-lg border border-[var(--cp-border)] px-3 py-2 text-sm font-medium text-[var(--cp-primary)]" href={`/dashboard/billing/${encodeURIComponent(selected.invoice.id)}`}>Invoice {selected.invoice.invoiceNumber} · {selected.invoice.status}</a>}{["REPORTED", "VERIFIED", "DELIVERED"].includes(selected.status) && <><Button size="sm" variant="outline" disabled={busy || printRequested} onClick={() => void recordAndPrint()}><Printer className="h-4 w-4" /> Print Report</Button><Button size="sm" variant="outline" disabled={busy || printRequested} onClick={() => void recordAndPrint()}>Save as PDF</Button><Button size="sm" variant="outline" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent("Your ultrasound report is ready. Please contact the hospital to obtain a copy.")}`, "_blank", "noopener,noreferrer")}>Share via WhatsApp</Button></>}</div>
+        </div>
         <p className="text-sm">{selected.notes || "No clinical notes recorded."}</p>
         {selected.invoice && <p className="text-xs text-[var(--cp-ink-soft)]">Invoice balance: {selected.invoice.balanceAmount} · paid: {selected.invoice.paidAmount}. Use the shared invoice page for payment and receipt printing.</p>}
 
@@ -511,34 +553,78 @@ export default function UltrasoundDashboard() {
           })}</ol>}
         </section>
 
-        {isTechnician && selected.status === "ORDERED" && <div className="grid gap-2 sm:grid-cols-3"><input type="datetime-local" required className={inputClass} value={scheduleForm.scheduledAt} onChange={(event) => setScheduleForm({ ...scheduleForm, scheduledAt: event.target.value })} /><select required className={inputClass} value={scheduleForm.technicianId} onChange={(event) => setScheduleForm({ ...scheduleForm, technicianId: event.target.value })}><option value="" disabled>Assign technician</option>{staff.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}</select><Button disabled={busy} onClick={() => { if (!scheduleForm.scheduledAt || !scheduleForm.technicianId) { setError("Select a date/time and assign a technician."); return } void run(() => api.scheduleUltrasound(selected.id, scheduleForm)) }}>Schedule</Button></div>}
-        {isTechnician && selected.status === "SCHEDULED" && <Button className="w-fit" disabled={busy || selected.technicianId !== currentUser?.id} onClick={() => void run(() => api.startUltrasound(selected.id))}>{selected.technicianId === currentUser?.id ? "Start scan" : "Assigned to another technician"}</Button>}
-
-        {isTechnician && selected.status === "IN_PROGRESS" && <div className="flex flex-col gap-4">
-          {templatesLoading ? <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading reporting templates…</p> : templatesError ? <p role="alert" className="text-sm text-[var(--cp-critical)]">Unable to load reporting templates: {templatesError}</p> : !selectedTemplate ? <p role="alert" className="text-sm text-[var(--cp-critical)]">No reporting template is available for this scan.</p> : <>
-            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{selectedTemplate.examinationType} report fields</h3>{visibleTemplateFields.some((field) => field.type === "organ") && <Button type="button" size="sm" variant="outline" onClick={() => {
-              const next = { ...structuredData }
-              visibleTemplateFields.filter((field) => field.type === "organ").forEach((field) => { next[field.key] = { status: "NORMAL", notes: "" } })
-              setStructuredData(next)
-              if (!findingsEdited) setCompleteForm((current) => ({ ...current, findings: generateFindings(visibleTemplateFields, next, selected.patient?.gender) }))
-            }}>Mark all normal</Button>}</div>
-            <div className="grid gap-3 sm:grid-cols-2">{visibleTemplateFields.map(renderTemplateField)}</div>
-          </>}
-          <label className="text-sm font-medium">Findings<textarea required className={inputClass} rows={5} placeholder="Generated from the structured fields; edit as needed" value={completeForm.findings} onChange={(event) => { setFindingsEdited(true); setCompleteForm({ ...completeForm, findings: event.target.value }) }} /></label>
-          {findingsEdited && <Button type="button" variant="link" className="w-fit" onClick={() => { setFindingsEdited(false); setCompleteForm((current) => ({ ...current, findings: generateFindings(visibleTemplateFields, structuredData, selected.patient?.gender) })) }}>Regenerate findings from structured fields</Button>}
-          <label className="text-sm font-medium">Impression (optional until radiologist review)<textarea className={inputClass} rows={3} value={completeForm.impression} onChange={(event) => setCompleteForm({ ...completeForm, impression: event.target.value })} /></label>
-          <div className="flex flex-col gap-3">
-            <label className="text-sm font-medium">Ultrasound images<input className={inputClass} type="file" accept="image/jpeg,image/jfif,image/png,application/dicom" multiple disabled={imageFiles.length >= 20} onChange={(event) => { addImages(event.target.files); event.target.value = "" }} /></label>
-            {(imageFiles.length > 0 || selected.imageUrls.some((url) => !removedExistingImages.includes(url))) && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {selected.imageUrls.map((url, index) => removedExistingImages.includes(url) ? null : <UploadedImageCard key={url} url={url} caption={existingImageCaptions[index] ?? ""} onCaptionChange={(caption) => setExistingImageCaptions((current) => current.map((value, captionIndex) => captionIndex === index ? caption : value))} onRemove={() => setRemovedExistingImages((current) => [...current, url])} />)}
-              {imageFiles.map(({ file, preview, caption }, index) => <div key={`${file.name}-${file.lastModified}-${index}`} className="overflow-hidden rounded-lg border border-[var(--cp-border)] bg-white">
-                {preview ? <img src={preview} alt={`Preview of ${file.name}`} className="h-36 w-full bg-[var(--cp-bg)] object-contain" /> : <div className="flex h-36 items-center justify-center bg-[var(--cp-bg)] px-3 text-center text-sm text-[var(--cp-ink-soft)]">DICOM image preview unavailable</div>}
-                <div className="flex items-center gap-2 p-2"><input className={inputClass} aria-label={`Caption for ${file.name}`} maxLength={200} value={caption} onChange={(event) => setImageFiles((current) => current.map((image, imageIndex) => imageIndex === index ? { ...image, caption: event.target.value } : image))} /><Button type="button" size="sm" variant="outline" onClick={() => removeImage(index)} aria-label={`Remove ${file.name}`}>Remove</Button></div>
-              </div>)}
-            </div>}
+        {canPerformScan && selected.status === "ORDERED" && (
+          <div className="flex flex-col gap-3 rounded-lg border border-[var(--cp-border)] p-4 bg-[var(--cp-surface-warm)]/40">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-sm">Perform Ultrasound Scan</h3>
+                <p className="text-xs text-[var(--cp-ink-soft)]">Start the scan immediately or schedule for a specific technician and time.</p>
+              </div>
+              <Button disabled={busy} onClick={() => void run(() => api.startUltrasound(selected.id))}>
+                Start scan now
+              </Button>
+            </div>
+            <div className="border-t border-[var(--cp-border)] pt-3">
+              <p className="mb-2 text-xs font-semibold uppercase text-[var(--cp-ink-soft)]">Or schedule scan</p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <input type="datetime-local" className={inputClass} value={scheduleForm.scheduledAt} onChange={(event) => setScheduleForm({ ...scheduleForm, scheduledAt: event.target.value })} />
+                <select className={inputClass} value={scheduleForm.technicianId} onChange={(event) => setScheduleForm({ ...scheduleForm, technicianId: event.target.value })}>
+                  <option value="">Assign technician (optional)</option>
+                  {staff.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+                </select>
+                <Button variant="outline" disabled={busy} onClick={() => {
+                  if (!scheduleForm.scheduledAt) { setError("Select a scheduled date and time."); return }
+                  void run(() => api.scheduleUltrasound(selected.id, scheduleForm))
+                }}>Schedule</Button>
+              </div>
+            </div>
           </div>
-          <Button className="w-fit" disabled={busy || templatesLoading || Boolean(templatesError) || !selectedTemplate || !completeForm.findings.trim()} onClick={() => void completeScan()}>{busy ? "Saving report…" : "Mark Reported"}</Button>
-        </div>}
+        )}
+
+        {canPerformScan && selected.status === "SCHEDULED" && (
+          <div className="flex items-center gap-3">
+            <Button disabled={busy} onClick={() => void run(() => api.startUltrasound(selected.id))}>
+              Start scan
+            </Button>
+            {selected.technician && <span className="text-xs text-[var(--cp-ink-soft)]">Scheduled technician: {selected.technician.name}</span>}
+          </div>
+        )}
+
+        {canPerformScan && selected.status === "IN_PROGRESS" && (
+          <div className="flex flex-col gap-4">
+            {templatesLoading ? <p role="status" className="text-sm text-[var(--cp-ink-soft)]">Loading reporting templates…</p> : templatesError ? <p role="alert" className="text-sm text-[var(--cp-critical)]">Unable to load reporting templates: {templatesError}</p> : !selectedTemplate ? <p role="alert" className="text-sm text-[var(--cp-critical)]">No reporting template is available for this scan.</p> : <>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{selectedTemplate.examinationType} report fields</h3>{visibleTemplateFields.some((field) => field.type === "organ") && <Button type="button" size="sm" variant="outline" onClick={() => {
+                const next = { ...structuredData }
+                visibleTemplateFields.filter((field) => field.type === "organ").forEach((field) => { next[field.key] = { status: "NORMAL", notes: "" } })
+                setStructuredData(next)
+                if (!findingsEdited) setCompleteForm((current) => ({ ...current, findings: generateFindings(visibleTemplateFields, next, selected.patient?.gender) }))
+              }}>Mark all normal</Button>}</div>
+              <div className="grid gap-3 sm:grid-cols-2">{visibleTemplateFields.map(renderTemplateField)}</div>
+            </>}
+            <label className="text-sm font-medium">Findings<textarea required className={inputClass} rows={5} placeholder="Generated from the structured fields; edit as needed" value={completeForm.findings} onChange={(event) => { setFindingsEdited(true); setCompleteForm({ ...completeForm, findings: event.target.value }) }} /></label>
+            {findingsEdited && <Button type="button" variant="link" className="w-fit" onClick={() => { setFindingsEdited(false); setCompleteForm((current) => ({ ...current, findings: generateFindings(visibleTemplateFields, structuredData, selected.patient?.gender) })) }}>Regenerate findings from structured fields</Button>}
+            <label className="text-sm font-medium">Impression (diagnostic conclusion)<textarea className={inputClass} rows={3} value={completeForm.impression} onChange={(event) => setCompleteForm({ ...completeForm, impression: event.target.value })} /></label>
+            <div className="flex flex-col gap-3">
+              <label className="text-sm font-medium">Ultrasound images<input className={inputClass} type="file" accept="image/jpeg,image/jfif,image/png,application/dicom" multiple disabled={imageFiles.length >= 20} onChange={(event) => { addImages(event.target.files); event.target.value = "" }} /></label>
+              {(imageFiles.length > 0 || selected.imageUrls.some((url) => !removedExistingImages.includes(url))) && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {selected.imageUrls.map((url, index) => removedExistingImages.includes(url) ? null : <UploadedImageCard key={url} url={url} caption={existingImageCaptions[index] ?? ""} onCaptionChange={(caption) => setExistingImageCaptions((current) => current.map((value, captionIndex) => captionIndex === index ? caption : value))} onRemove={() => setRemovedExistingImages((current) => [...current, url])} />)}
+                {imageFiles.map(({ file, preview, caption }, index) => <div key={`${file.name}-${file.lastModified}-${index}`} className="overflow-hidden rounded-lg border border-[var(--cp-border)] bg-white">
+                  {preview ? <img src={preview} alt={`Preview of ${file.name}`} className="h-36 w-full bg-[var(--cp-bg)] object-contain" /> : <div className="flex h-36 items-center justify-center bg-[var(--cp-bg)] px-3 text-center text-sm text-[var(--cp-ink-soft)]">DICOM image preview unavailable</div>}
+                  <div className="flex items-center gap-2 p-2"><input className={inputClass} aria-label={`Caption for ${file.name}`} maxLength={200} value={caption} onChange={(event) => setImageFiles((current) => current.map((image, imageIndex) => imageIndex === index ? { ...image, caption: event.target.value } : image))} /><Button type="button" size="sm" variant="outline" onClick={() => removeImage(index)} aria-label={`Remove ${file.name}`}>Remove</Button></div>
+                </div>)}
+              </div>}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void saveDraft()}>
+                <Save className="h-4 w-4" /> Save Draft
+              </Button>
+              <Button className="w-fit" disabled={busy || templatesLoading || Boolean(templatesError) || !selectedTemplate || !completeForm.findings.trim()} onClick={() => void completeScan()}>
+                <CheckCircle className="h-4 w-4" /> {busy ? "Saving report…" : "Mark Reported"}
+              </Button>
+              {draftSavedMessage && <span className="text-xs text-[var(--cp-success)] font-medium">{draftSavedMessage}</span>}
+            </div>
+          </div>
+        )}
 
         {selected.status !== "IN_PROGRESS" && selected.findings && <div className="grid gap-3 sm:grid-cols-2">
           <div><h3 className="font-semibold">Findings</h3>{isReviewer && reviewEditing ? <textarea className={inputClass} rows={5} value={completeForm.findings} onChange={(event) => setCompleteForm({ ...completeForm, findings: event.target.value })} /> : <p className="whitespace-pre-wrap text-sm">{selected.findings}</p>}</div>

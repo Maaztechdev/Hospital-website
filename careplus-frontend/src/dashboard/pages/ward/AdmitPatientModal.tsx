@@ -12,11 +12,14 @@ import type { Admission, Bed, Patient } from "@/dashboard/types"
 import { PatientSearchSelect } from "@/dashboard/components/PatientSearchSelect"
 import { formatCurrency, formatDateTime } from "@/dashboard/lib/format"
 import { useToast } from "@/hooks/use-toast"
-import { api, toAdmission } from "@/lib/api"
+import { api, apiAssetUrl, openAuthenticatedPrintWindow, toAdmission } from "@/lib/api"
+import { useHospitalProfile } from "@/lib/hospitalProfile"
+import { printElement } from "@/lib/print"
 
 export function AdmitPatientModal({ open, onClose, prefillMR }: { open: boolean; onClose: () => void; prefillMR?: string }) {
   const { patients, doctors, beds, currentUser, refreshWardState } = useDashboard()
   const { toast } = useToast()
+  const hospitalProfile = useHospitalProfile()
 
   const isDoctor = currentUser?.role === "doctor"
   const SECTIONS = React.useMemo(() => {
@@ -144,6 +147,7 @@ export function AdmitPatientModal({ open, onClose, prefillMR }: { open: boolean;
         attendingDoctorId: selectedDoctorId,
         admissionType: admissionType === "Emergency" ? "EMERGENCY" : admissionType === "Referral" ? "REFERRAL" : admissionType === "Transfer" ? "TRANSFER" : admissionType === "Day care" ? "DAY_CARE" : "PLANNED",
         admissionReason: reason.trim(),
+        admissionNotes: notes.trim() || undefined,
         depositAmount: isDoctor ? 0 : Number(deposit) || 0,
         ...(expectedStayDays && !isDoctor ? { expectedStayDays: Number(expectedStayDays) } : {}),
         ...(isAdmin && dailyRate ? { dailyRate: Number(dailyRate) } : {}),
@@ -171,22 +175,54 @@ export function AdmitPatientModal({ open, onClose, prefillMR }: { open: boolean;
             <p className="text-sm font-bold text-[var(--cp-ink)]">{admission.patientName} has been admitted</p>
             <p className="text-xs text-[var(--cp-ink-soft)]">Bed {bed.bedNumber} · {bed.ward}</p>
           </div>
-          <div id="admission-summary-print" className="rounded-xl border border-[var(--cp-border)] p-4 text-sm">
-            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[var(--cp-ink-faint)]">Admission Summary</p>
+          <div id="admission-print-root" className="admission-print-document rounded-xl border border-[var(--cp-border)] p-4 text-sm">
+            <div className="admission-print-header">
+              {hospitalProfile.logoUrl ? (
+                <img src={apiAssetUrl(hospitalProfile.logoUrl)} className="admission-print-logo" alt="" />
+              ) : (
+                <span className="admission-print-logo-fallback">CP</span>
+              )}
+              <div className="admission-print-hospital">
+                <h1>{hospitalProfile.name || "CarePlus Hospital"}</h1>
+                <p>{[hospitalProfile.address, hospitalProfile.phone].filter(Boolean).join(" · ")}</p>
+              </div>
+              <div className="admission-print-title">
+                <h2>Ward Admission Slip</h2>
+                <span>Bed {bed.bedNumber} · {bed.ward}</span>
+              </div>
+            </div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[var(--cp-ink-faint)]">Admission Details</p>
             <dl className="grid grid-cols-2 gap-2">
               <div><dt className="text-xs text-[var(--cp-ink-soft)]">Patient</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.patientName} ({admission.mrNumber})</dd></div>
               <div><dt className="text-xs text-[var(--cp-ink-soft)]">Bed</dt><dd className="font-medium text-[var(--cp-ink)]">{bed.bedNumber} — {bed.ward}, {bed.room}</dd></div>
               <div><dt className="text-xs text-[var(--cp-ink-soft)]">Doctor</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.doctorName}</dd></div>
-              <div><dt className="text-xs text-[var(--cp-ink-soft)]">Type</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.admissionType}</dd></div>
-              <div><dt className="text-xs text-[var(--cp-ink-soft)]">Admitted</dt><dd className="font-medium text-[var(--cp-ink)]">{formatDateTime(admission.admissionDate)}</dd></div>
+              <div><dt className="text-xs text-[var(--cp-ink-soft)]">Admission Type</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.admissionType}</dd></div>
+              <div><dt className="text-xs text-[var(--cp-ink-soft)]">Admitted At</dt><dd className="font-medium text-[var(--cp-ink)]">{formatDateTime(admission.admissionDate)}</dd></div>
               {!isDoctor && admission.depositAmount > 0 && (
-                <div><dt className="text-xs text-[var(--cp-ink-soft)]">Deposit</dt><dd className="font-medium text-[var(--cp-ink)]">{formatCurrency(admission.depositAmount)}</dd></div>
+                <div><dt className="text-xs text-[var(--cp-ink-soft)]">Advance Deposit</dt><dd className="font-medium text-[var(--cp-ink)]">{formatCurrency(admission.depositAmount)}</dd></div>
               )}
-              <div className="col-span-2"><dt className="text-xs text-[var(--cp-ink-soft)]">Reason</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.reason}</dd></div>
+              <div className="col-span-2"><dt className="text-xs text-[var(--cp-ink-soft)]">Reason for Admission</dt><dd className="font-medium text-[var(--cp-ink)]">{admission.reason}</dd></div>
             </dl>
+            <div className="admission-print-footer">
+              <span>Authorized by {admission.doctorName}</span>
+              <span>Printed on {formatDateTime(new Date().toISOString())}</span>
+            </div>
           </div>
           <div className="flex justify-end gap-2 border-t border-[var(--cp-border)] pt-4">
-            <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print Admission Summary</Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => openAuthenticatedPrintWindow(`/print/admission/${admission.id}`)}
+            >
+              <Printer className="h-4 w-4" /> Print Admission Slip
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void printElement("admission-print-root", { title: `Admission-${admission.mrNumber}` })}
+            >
+              Quick Print
+            </Button>
             <Button size="sm" onClick={onClose}>Done</Button>
           </div>
         </div>

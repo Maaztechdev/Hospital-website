@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { Cross, Mail, Lock, LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +20,7 @@ const ROLE_MAP = {
   RADIOLOGIST: "radiologist",
   PHARMACIST: "pharmacist",
   NURSE: "nurse",
+  BILLING_MANAGER: "billing_manager",
 } as const
 
 export default function Login() {
@@ -81,8 +82,16 @@ export default function Login() {
           </div>
 
           <div className="mb-5">
-            <Label htmlFor="password">Password</Label>
-            <div className="relative">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password">Password</Label>
+              <Link
+                to="/dashboard/forgot-password"
+                className="text-xs font-medium text-[var(--cp-primary)] hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            <div className="relative mt-1">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--cp-ink-faint)]" />
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} error={!!errors.password} className="pl-10" placeholder="••••••••" />
             </div>

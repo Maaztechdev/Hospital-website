@@ -196,7 +196,7 @@ function Breakdown({ title, rows }: { title: string; rows: Array<[string, number
   return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent>
     {rows.length ? <div className="space-y-2">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 border-b border-[var(--cp-border)] pb-2 text-xs font-semibold uppercase text-[var(--cp-ink-soft)]"><span>Name</span><span>Count</span><span>Revenue</span></div>
-      {rows.map(([name, count, revenue]) => <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 border-b border-[var(--cp-border)] pb-2 text-sm last:border-0"><span className="truncate">{name}</span><span className="cp-tabular font-semibold">{count}</span><span className="cp-tabular font-semibold">{formatCurrency(revenue)}</span></div>)}
+      {rows.map(([name, count, revenue], index) => <div key={`${name}-${index}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 border-b border-[var(--cp-border)] pb-2 text-sm last:border-0"><span className="truncate">{name}</span><span className="cp-tabular font-semibold">{count}</span><span className="cp-tabular font-semibold">{formatCurrency(revenue)}</span></div>)}
     </div> : <p className="text-sm text-[var(--cp-ink-soft)]">No scans in this timeframe.</p>}
   </CardContent></Card>
 }

@@ -1,7 +1,10 @@
 import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus, PrescriptionItem, AppointmentStatus } from "@/dashboard/types"
 import { formatBloodGroup, getHospitalDateKeyForTimestamp, normalizePakistaniPhone } from "@/dashboard/lib/format"
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "")
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:4000/api/v1" : "/api/v1")
+).replace(/\/$/, "")
 export const apiAssetUrl = (url?: string | null) => url ? (url.startsWith("http") ? url : `${API_BASE_URL.replace(/\/api\/v1$/, "")}${url}`) : ""
 
 interface ApiEnvelope<T> {
@@ -731,6 +734,8 @@ export const api = {
       totalBilled: number
       totalInvoiced: number
       totalCollected: number
+      grossCollected?: number
+      refundsTotal?: number
       totalOutstanding: number
       discountsGiven: number
       allTime: { paidInvoices: number; partialInvoices: number; unpaidInvoices: number; wardCharges: number; labRevenue: number; pharmacyRevenue: number }
@@ -769,7 +774,7 @@ export const api = {
   updateSurgeryChecklist: (id: string, patch: Record<string, boolean>) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/checklist`, { method: "PATCH", body: JSON.stringify(patch) }),
   startSurgery: (id: string, payload?: { emergencyOverrideReason?: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/start`, { method: "POST", body: payload ? JSON.stringify(payload) : undefined }),
   moveSurgeryToRecovery: (id: string, payload?: { intraoperativeNotes?: string; outcomeNotes?: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/recovery`, { method: "POST", body: payload ? JSON.stringify(payload) : undefined }),
-  completeSurgery: (id: string, payload: { postOpNotes?: string; complications?: string } = {}) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/complete`, { method: "POST", body: JSON.stringify(payload) }),
+  completeSurgery: (id: string, payload: { postOpNotes?: string; complications?: string; chargeAmount?: number } = {}) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/complete`, { method: "POST", body: JSON.stringify(payload) }),
   postponeSurgery: (id: string, payload: { reason: string; scheduledStart: string; scheduledEnd: string }) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/postpone`, { method: "POST", body: JSON.stringify(payload) }),
   cancelSurgery: (id: string, reason: string) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
   getReportsAppointmentStats: (from?: string, to?: string, departmentId?: string) => {
@@ -1661,6 +1666,7 @@ export interface ApiBillingSummary {
     invoiced: number | string
     collected: number | string
     refunded: number | string
+    netCollected?: number | string
     outstanding: number | string
   }>
   billedViaIpd: Array<{
@@ -2100,6 +2106,8 @@ export interface ApiSurgery {
   preOpChecklistJson?: Record<string, boolean>
   actualStart?: string | null
   actualEnd?: string | null
+  admissionId?: string | null
+  otCharge?: number | null
 }
 export interface ApiOTSummary { todaysSurgeries: number; inProgress: number; completedToday: number; conflicts: number }
 export interface ApiOTRoom { id: string; name: string; isActive: boolean }
@@ -2111,6 +2119,7 @@ export interface ApiScheduleSurgeryInput {
   surgeonId: string
   scheduledStart: string
   scheduledEnd: string
+  admissionId?: string
   anesthetistId?: string
   assistantSurgeonId?: string
   priority?: "ELECTIVE" | "URGENT" | "EMERGENCY"
@@ -2368,6 +2377,8 @@ export function toSurgery(surgery: ApiSurgery): Surgery {
     status: otStatusMap[surgery.status] ?? "Scheduled",
     preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
     activityLog: [],
+    admissionId: surgery.admissionId ?? null,
+    otCharge: surgery.otCharge ?? null,
   }
 }
 

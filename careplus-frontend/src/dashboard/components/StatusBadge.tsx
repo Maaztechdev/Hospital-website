@@ -36,6 +36,8 @@ const STATUS_TONE: Record<string, SemanticTone> = {
   // Billing
   "Paid": "success",
   "Partial": "warning",
+  "Refunded": "critical",
+  "Partially Refunded": "warning",
   "Unpaid": "critical",
   "Void": "neutral",
   // Patients / generic

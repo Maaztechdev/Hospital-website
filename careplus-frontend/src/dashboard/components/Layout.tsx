@@ -8,6 +8,7 @@ import { useDashboard } from "@/dashboard/store/useDashboard"
 import { ROLE_LABELS, type Role } from "@/dashboard/types"
 import { ROLE_ROUTES } from "@/dashboard/nav"
 import { Button } from "@/components/ui/button"
+import { can, type PermissionModule, type PermissionAction } from "@/dashboard/permissions"
 
 const LABELS: Record<string, string> = {
   dashboard: "Dashboard",
@@ -102,9 +103,26 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function RoleGuard({ allow, children }: { allow: Role[]; children: React.ReactNode }) {
+export function RoleGuard({
+  allow,
+  module,
+  action = "view",
+  children,
+}: {
+  allow: Role[];
+  module?: PermissionModule;
+  action?: PermissionAction;
+  children: React.ReactNode;
+}) {
   const { currentUser } = useDashboard()
   if (!currentUser) return null
+  if (currentUser.role === "admin") return <>{children}</>
+
+  if (module) {
+    if (!can(currentUser.role, module, action)) return <NotPermitted />
+    return <>{children}</>
+  }
+
   if (!allow.includes(currentUser.role)) return <NotPermitted />
   return <>{children}</>
 }

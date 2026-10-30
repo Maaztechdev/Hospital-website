@@ -35,6 +35,8 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   ],
   billing_manager: [
     { label: "All billing", path: "/dashboard/billing", icon: Receipt },
+    { label: "Patients", path: "/dashboard/patients", icon: Users },
+    { label: "Ward Board", path: "/dashboard/ward", icon: BedDouble },
     { label: "Lab billing", path: "/dashboard/lab?section=billing", icon: FlaskConical },
     { label: "Pharmacy billing", path: "/dashboard/pharmacy?section=billing", icon: Pill },
     { label: "Ultrasound billing", path: "/dashboard/ultrasound?section=billing", icon: ScanLine },
