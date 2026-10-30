@@ -7,8 +7,10 @@ import { generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerator
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
 import { assertPatientAccess } from "@common/utils/recordAuthorization";
-import { roundMoney } from "@common/utils/money";
+import { roundMoney, aggregatePaymentTotals } from "@common/utils/money";
 import { appendLabLedgerEntry, postLabInvoicePayment } from "@modules/lab/labLedger.service";
+
+export { aggregatePaymentTotals, type PaymentAggregationItem } from "@common/utils/money";
 
 interface InvoiceItemInput {
   itemType: string;
@@ -666,13 +668,13 @@ export const billingService = {
     const result = departments.map((department) => {
       const departmentInvoices = invoices.filter((invoice) => (invoice.department ?? "RECEPTION") === department);
       const departmentPayments = payments.filter((payment) => (payment.invoice.department ?? "RECEPTION") === department);
+      const totals = aggregatePaymentTotals(departmentPayments);
       return {
         department,
         invoiced: departmentInvoices.reduce((sum, invoice) => sum.plus(invoice.grandTotal), new Prisma.Decimal(0)),
-        collected: departmentPayments.filter((payment) => payment.type === "PAYMENT")
-          .reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0)),
-        refunded: departmentPayments.filter((payment) => payment.type === "REFUND")
-          .reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0)),
+        collected: totals.gross,
+        refunded: totals.refunds,
+        netCollected: totals.net,
         outstanding: departmentInvoices.reduce((sum, invoice) => sum.plus(invoice.balanceAmount), new Prisma.Decimal(0)),
       };
     });

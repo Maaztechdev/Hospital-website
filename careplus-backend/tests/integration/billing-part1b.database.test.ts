@@ -162,7 +162,7 @@ describe("Integration: billing Part 1B", () => {
     const rawPayments = await prisma.payment.groupBy({
       by: ["type"],
       where: {
-        invoice: { department: "RECEPTION" },
+        invoice: { department: "RECEPTION", status: { not: "VOID" } },
         paymentDate: {
           gte: new Date(`${today}T00:00:00.000+05:00`),
           lt: new Date(new Date(`${today}T00:00:00.000+05:00`).getTime() + 86400000),

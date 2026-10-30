@@ -59,7 +59,7 @@ export async function createIpdInvoiceInTransaction(
   });
 }
 
-async function updateInvoiceTotals(tx: Prisma.TransactionClient, invoiceId: string, statusOverride?: "FINALIZED") {
+export async function updateIpdInvoiceTotals(tx: Prisma.TransactionClient, invoiceId: string, statusOverride?: "FINALIZED") {
   const invoice = await tx.invoice.findUniqueOrThrow({
     where: { id: invoiceId },
     include: { items: { select: { subtotal: true } } },
@@ -75,19 +75,21 @@ async function updateInvoiceTotals(tx: Prisma.TransactionClient, invoiceId: stri
     data: { subtotal: grandTotal, grandTotal, balanceAmount, status },
   });
 }
+export const updateInvoiceTotals = updateIpdInvoiceTotals;
 
 export async function addIpdChargeInTransaction(
   tx: Prisma.TransactionClient,
   input: {
     admissionId: string;
-    itemType: "LAB" | "ULTRASOUND" | "OTHER";
+    itemType: "LAB" | "ULTRASOUND" | "OT" | "OTHER";
     description: string;
     amount: Prisma.Decimal.Value;
     discount?: Prisma.Decimal.Value;
     sourceType: string;
     sourceId: string;
-    sourceDepartment: "LAB" | "ULTRASOUND";
+    sourceDepartment: "LAB" | "ULTRASOUND" | "IPD";
     createdBy: string;
+    serviceCategory?: string;
   },
 ) {
   const admission = await tx.admission.findUnique({ where: { id: input.admissionId } });
@@ -95,6 +97,9 @@ export async function addIpdChargeInTransaction(
   if (admission.status !== "ACTIVE") throw new ConflictError("New charges can only be posted to an active admission.");
   const invoice = await tx.invoice.findUnique({ where: { admissionId: admission.id } });
   if (!invoice) throw new ConflictError("This admission has no IPD invoice. Legacy admissions are not backfilled automatically.");
+  if (invoice.status === "FINALIZED" || invoice.status === "VOID") {
+    throw new ConflictError("Cannot post OT charges to a settled, closed, or voided IPD invoice.");
+  }
   const amount = roundMoney(input.amount);
   const discount = roundMoney(input.discount ?? 0);
   if (amount.lt(0) || discount.lt(0) || discount.gt(amount)) throw new BadRequestError("IPD charge amount or discount is invalid.");
@@ -111,7 +116,7 @@ export async function addIpdChargeInTransaction(
       sourceType: input.sourceType,
       sourceId: input.sourceId,
       sourceDepartment: input.sourceDepartment as InvoiceDepartment,
-      serviceCategory: "TESTS",
+      serviceCategory: input.serviceCategory ?? "TESTS",
     },
   });
   await writeAuditLog({
@@ -122,7 +127,7 @@ export async function addIpdChargeInTransaction(
     entityId: item.id,
     newValues: { admissionId: input.admissionId, sourceType: input.sourceType, sourceId: input.sourceId, sourceDepartment: input.sourceDepartment },
   }, tx);
-  await updateInvoiceTotals(tx, invoice.id);
+  await updateIpdInvoiceTotals(tx, invoice.id);
   return item;
 }
 
@@ -214,6 +219,56 @@ export async function ensureBedRentLinesInTransaction(
 
 export async function ensureBedRentLines(admissionId: string, upTo = new Date()) {
   return prisma.$transaction((tx) => ensureBedRentLinesInTransaction(tx, admissionId, upTo));
+}
+
+export async function reverseIpdLineInTransaction(
+  tx: Prisma.TransactionClient,
+  itemId: string,
+  reason: string,
+  actorId: string,
+  req?: Request,
+) {
+  const original = await tx.invoiceItem.findUnique({ where: { id: itemId } });
+  if (!original) throw new NotFoundError("IPD invoice line not found.");
+  if (original.reversedAt) throw new ConflictError("This IPD invoice line was already reversed.");
+  const normalizedReason = reason.trim();
+  if (!normalizedReason) throw new BadRequestError("A reason is required to reverse an IPD line.");
+  const reversal = await tx.invoiceItem.create({
+    data: {
+      invoiceId: original.invoiceId,
+      admissionId: original.admissionId,
+      itemType: original.itemType,
+      description: `Credit: ${original.description} — ${normalizedReason}`,
+      quantity: 1,
+      unitPrice: original.subtotal.negated(),
+      discount: 0,
+      subtotal: original.subtotal.negated(),
+      sourceType: "IPD_CREDIT",
+      sourceId: original.id,
+      sourceDepartment: original.sourceDepartment,
+      serviceCategory: original.serviceCategory,
+      reversesItemId: original.id,
+      reversalReason: normalizedReason,
+      reversedBy: actorId,
+    },
+  });
+  await tx.invoiceItem.update({
+    where: { id: original.id },
+    data: { reversedAt: new Date(), reversalReason: normalizedReason, reversedBy: actorId },
+  });
+  await updateIpdInvoiceTotals(tx, original.invoiceId);
+  await writeAuditLog({
+    userId: actorId,
+    action: "UPDATE",
+    module: "billing",
+    entityType: "InvoiceItem",
+    entityId: reversal.id,
+    oldValues: original,
+    newValues: reversal,
+    reason: normalizedReason,
+    req,
+  }, tx);
+  return reversal;
 }
 
 export const ipdBillingService = {
@@ -356,30 +411,7 @@ export const ipdBillingService = {
       if (!invoice) throw new ConflictError("This admission has no IPD invoice.");
       const original = await tx.invoiceItem.findFirst({ where: { id: itemId, invoiceId: invoice.id, admissionId } });
       if (!original) throw new NotFoundError("IPD invoice line not found.");
-      if (original.reversedAt) throw new ConflictError("This IPD invoice line was already reversed.");
-      const reversal = await tx.invoiceItem.create({
-        data: {
-          invoiceId: invoice.id,
-          admissionId,
-          itemType: original.itemType,
-          description: `Credit: ${original.description} — ${normalizedReason}`,
-          quantity: 1,
-          unitPrice: original.subtotal.negated(),
-          discount: 0,
-          subtotal: original.subtotal.negated(),
-          sourceType: "IPD_CREDIT",
-          sourceId: original.id,
-          sourceDepartment: original.sourceDepartment,
-          serviceCategory: original.serviceCategory,
-          reversesItemId: original.id,
-          reversalReason: normalizedReason,
-          reversedBy: actor.sub,
-        },
-      });
-      await tx.invoiceItem.update({ where: { id: original.id }, data: { reversedAt: new Date(), reversalReason: normalizedReason, reversedBy: actor.sub } });
-      await updateInvoiceTotals(tx, invoice.id);
-      await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "billing", entityType: "InvoiceItem", entityId: reversal.id, oldValues: original, newValues: reversal, reason: normalizedReason, req }, tx);
-      return reversal;
+      return reverseIpdLineInTransaction(tx, original.id, normalizedReason, actor.sub, req);
     });
   },
 
@@ -616,7 +648,7 @@ export async function returnWardMedicine(
     if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > remaining) {
       throw new BadRequestError("Return quantity must be within the unreturned issued quantity.");
     }
-    const original = await tx.invoiceItem.findUniqueOrThrow({ where: { id: orderItem.invoiceItemId } });
+    await tx.invoiceItem.findUniqueOrThrow({ where: { id: orderItem.invoiceItemId } });
     const creditAmount = roundMoney(orderItem.unitPrice.mul(input.quantity));
     const invoice = await tx.invoice.findUnique({ where: { admissionId } });
     if (!invoice) throw new ConflictError("This admission has no IPD invoice.");

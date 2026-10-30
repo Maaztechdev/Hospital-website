@@ -53,4 +53,18 @@ describe("bedRentAccrualDates", () => {
     expect(dates).toHaveLength(5);
     expect(dates.map(({ dayIndex }) => dayIndex)).toEqual([1, 2, 3, 4, 5]);
   });
+
+  it("charges two days when admitted at 14:00 Day 1 and discharged at 13:00 Day 2 (crossing Day 2 12:00 cutoff)", () => {
+    // 14:00 PKT (UTC+5) = 09:00 UTC
+    // 13:00 PKT (UTC+5) = 08:00 UTC
+    const dates = bedRentAccrualDates(
+      new Date("2026-06-03T09:00:00.000Z"),
+      new Date("2026-06-04T08:00:00.000Z"),
+      cutoff,
+    );
+
+    expect(dates).toHaveLength(2);
+    expect(dates.map(({ dayIndex }) => dayIndex)).toEqual([1, 2]);
+  });
 });
+

@@ -82,6 +82,16 @@ describe("Integration: billing Part 1B route authorization matrix", () => {
           .set(auth);
         expect(list.status).toBe(allowed ? 200 : 403);
 
+        const detail = await request(app)
+          .get(`/api/v1/billing/invoices/${invoiceIds[index]}`)
+          .set(auth);
+        expect(detail.status).toBe(allowed ? 200 : 403);
+
+        const staff = await request(app)
+          .get(`/api/v1/billing/staff?department=${department}`)
+          .set(auth);
+        expect(staff.status).toBe(allowed ? 200 : 403);
+
         const create = await request(app)
           .post("/api/v1/billing/invoices")
           .set(auth)
@@ -130,6 +140,131 @@ describe("Integration: billing Part 1B route authorization matrix", () => {
           .send({ reason: `RBAC matrix ${department}` });
         expect(voidInvoice.status).toBe(allowed ? 404 : 403);
       }
+    }
+  });
+
+  it("matches summary totals with raw invoice and payment rows across departments, IPD, refunds, and voids", async () => {
+    const adminAuth = { Authorization: `Bearer ${token("ADMIN")}` };
+    const dateFrom = "2000-01-01";
+    const dateTo = "2099-12-31";
+    const dateStart = new Date(`${dateFrom}T00:00:00.000+05:00`);
+    const dateEnd = new Date(new Date(`${dateTo}T00:00:00.000+05:00`).getTime() + 86400000);
+
+    for (const department of departments) {
+      const created = await request(app)
+        .post("/api/v1/billing/invoices")
+        .set(adminAuth)
+        .send({
+          patientId,
+          department,
+          items: [{
+            itemType: department === "IPD" ? "LAB" : "CONSULTATION",
+            description: `Raw summary parity ${department}`,
+            quantity: 1,
+            unitPrice: 100,
+            discount: 0,
+            ...(department === "IPD" ? {
+              sourceType: "LAB_ORDER",
+              sourceId: crypto.randomUUID(),
+              sourceDepartment: "LAB",
+            } : {}),
+          }],
+        });
+      expect(created.status).toBe(201);
+      const invoiceId = created.body.data.id as string;
+      invoiceIds.push(invoiceId);
+
+      const payment = await request(app)
+        .post(`/api/v1/billing/invoices/${invoiceId}/payments`)
+        .set(adminAuth)
+        .send({ paymentMethod: "CASH", amount: 40 });
+      expect(payment.status).toBe(200);
+
+      const refund = await request(app)
+        .post(`/api/v1/billing/invoices/${invoiceId}/refunds`)
+        .set(adminAuth)
+        .send({ paymentMethod: "CASH", amount: 7, reason: `Raw summary parity ${department}` });
+      expect(refund.status).toBe(200);
+    }
+
+    const voidable = await request(app)
+      .post("/api/v1/billing/invoices")
+      .set(adminAuth)
+      .send({
+        patientId,
+        department: "RECEPTION",
+        items: [{ itemType: "CONSULTATION", description: "Voided summary parity", quantity: 1, unitPrice: 25, discount: 0 }],
+      });
+    expect(voidable.status).toBe(201);
+    const voidedInvoiceId = voidable.body.data.id as string;
+    invoiceIds.push(voidedInvoiceId);
+    const voidPayment = await request(app)
+      .post(`/api/v1/billing/invoices/${voidedInvoiceId}/payments`)
+      .set(adminAuth)
+      .send({ paymentMethod: "CASH", amount: 10 });
+    expect(voidPayment.status).toBe(200);
+    const voidResponse = await request(app)
+      .post(`/api/v1/billing/invoices/${voidedInvoiceId}/void`)
+      .set(adminAuth)
+      .send({ reason: "Exclude voided rows from summary totals" });
+    expect(voidResponse.status).toBe(200);
+
+    const response = await request(app)
+      .get(`/api/v1/billing/summary?dateFrom=${dateFrom}&dateTo=${dateTo}`)
+      .set(adminAuth);
+    expect(response.status).toBe(200);
+    const summary = response.body.data as {
+      departments: Array<{ department: InvoiceDepartment; invoiced: number; collected: number; refunded: number }>;
+      billedViaIpd: Array<{ sourceDepartment: string; amount: number }>;
+    };
+
+    const invoices = await prisma.invoice.findMany({
+      where: {
+        createdAt: { gte: dateStart, lt: dateEnd },
+        status: { not: "VOID" },
+      },
+      select: { department: true, grandTotal: true },
+    });
+    const payments = await prisma.payment.findMany({
+      where: {
+        paymentDate: { gte: dateStart, lt: dateEnd },
+        deletedAt: null,
+        invoice: { status: { not: "VOID" } },
+      },
+      select: { type: true, amount: true, invoice: { select: { department: true } } },
+    });
+
+    for (const department of departments) {
+      const expectedInvoiced = invoices
+        .filter((invoice) => (invoice.department ?? "RECEPTION") === department)
+        .reduce((sum, invoice) => sum + Number(invoice.grandTotal), 0);
+      const departmentPayments = payments.filter((payment) => (payment.invoice.department ?? "RECEPTION") === department);
+      const expectedCollected = departmentPayments
+        .filter((payment) => payment.type === "PAYMENT")
+        .reduce((sum, payment) => sum + Number(payment.amount), 0);
+      const expectedRefunded = departmentPayments
+        .filter((payment) => payment.type === "REFUND")
+        .reduce((sum, payment) => sum + Number(payment.amount), 0);
+      const actual = summary.departments.find((entry) => entry.department === department);
+      expect(actual).toBeDefined();
+      expect(Number(actual?.invoiced)).toBeCloseTo(expectedInvoiced, 2);
+      expect(Number(actual?.collected)).toBeCloseTo(expectedCollected, 2);
+      expect(Number(actual?.refunded)).toBeCloseTo(expectedRefunded, 2);
+    }
+
+    const rawIpdItems = await prisma.invoiceItem.groupBy({
+      by: ["sourceDepartment"],
+      where: {
+        invoice: { department: "IPD", createdAt: { gte: dateStart, lt: dateEnd } },
+        sourceDepartment: { not: null },
+      },
+      _sum: { subtotal: true },
+    });
+    expect(summary.billedViaIpd).toHaveLength(rawIpdItems.length);
+    for (const item of rawIpdItems) {
+      const actual = summary.billedViaIpd.find((entry) => entry.sourceDepartment === item.sourceDepartment);
+      expect(actual).toBeDefined();
+      expect(Number(actual?.amount)).toBeCloseTo(Number(item._sum.subtotal), 2);
     }
   });
 

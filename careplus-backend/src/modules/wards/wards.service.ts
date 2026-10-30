@@ -203,6 +203,32 @@ export const wardsService = {
     return { ...admission, patient, outstandingBalance };
   },
 
+  async getAdmissionSlip(actor: AccessTokenPayload, id: string) {
+    const admission = await prisma.admission.findUnique({
+      where: { id },
+      include: {
+        patient: true,
+        bed: { include: { room: { include: { ward: true } } } },
+        attendingDoctor: {
+          select: {
+            id: true,
+            specialization: true,
+            qualification: true,
+            user: { select: { id: true, name: true, staffProfile: { select: { signatureUrl: true, stampUrl: true } } } },
+          },
+        },
+      },
+    });
+    if (!admission) throw new NotFoundError("Admission not found");
+    if (actor.role === "DOCTOR") {
+      const doctorId = await getActorDoctorId(actor);
+      if (admission.attendingDoctorId !== doctorId) {
+        await assertDoctorOwns(actor, admission.attendingDoctorId);
+      }
+    }
+    return admission;
+  },
+
   async getDischargePrintData(actor: AccessTokenPayload, id: string) {
     const admission = await prisma.admission.findUnique({
       where: { id },
@@ -404,9 +430,9 @@ export const wardsService = {
     instructions: string;
     confirmUnpaidBalance: boolean;
   }, req?: Request) {
+    const dischargeDate = new Date();
     const admission = await prisma.admission.findUnique({
       where: { id: admissionId },
-      include: { patient: { include: { invoices: { where: { status: { not: "VOID" } }, select: { balanceAmount: true } }, ledgerEntries: { select: { amount: true } } } } },
     });
     if (!admission) throw new NotFoundError("Admission not found");
     await assertDoctorOwns(actor, admission.attendingDoctorId);
@@ -420,7 +446,6 @@ export const wardsService = {
     if (outstandingBalance > 0 && !input.confirmUnpaidBalance) {
       throw new ConflictError("An unpaid balance remains. Confirm discharge with the balance pending.");
     }
-    const dischargeDate = new Date();
     const completedSurgeries = await prisma.surgery.findMany({
       where: { patientId: admission.patientId, status: "COMPLETED" },
       orderBy: { actualEndAt: "desc" },

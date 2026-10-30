@@ -150,14 +150,16 @@ describe("Integration: IPD billing", () => {
       .mockResolvedValueOnce("OK")
       .mockResolvedValueOnce(null);
     try {
-      const firstRun = await ipdBillingService.runDailyBedRentJob();
+      const [firstRun, secondRun] = await Promise.all([
+        ipdBillingService.runDailyBedRentJob(),
+        ipdBillingService.runDailyBedRentJob(),
+      ]);
       const linesAfterFirstRun = await prisma.invoiceItem.count({ where: { admissionId, serviceCategory: "BED" } });
-      const secondRun = await ipdBillingService.runDailyBedRentJob();
-      const linesAfterSecondRun = await prisma.invoiceItem.count({ where: { admissionId, serviceCategory: "BED" } });
+      const linesAfterConcurrentRuns = await prisma.invoiceItem.count({ where: { admissionId, serviceCategory: "BED" } });
       expect(firstRun).toMatchObject({ acquired: true });
       expect(firstRun.processed).toBeGreaterThan(0);
       expect(secondRun).toEqual({ acquired: false, processed: 0 });
-      expect(linesAfterSecondRun).toBe(linesAfterFirstRun);
+      expect(linesAfterConcurrentRuns).toBe(linesAfterFirstRun);
     } finally {
       setLock.mockRestore();
     }
@@ -452,5 +454,33 @@ describe("Integration: IPD billing", () => {
     const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
     expect(invoice.status).toBe("FINALIZED");
     expect(Number(invoice.balanceAmount)).toBe(0);
+  });
+
+  it("verifies BILLING_MANAGER is authorized for IPD refunds/reversals while RECEPTIONIST is forbidden (403)", async () => {
+    const billingManager = { ...actor, role: "BILLING_MANAGER" as Role };
+    const receptionist = { ...actor, role: "RECEPTIONIST" as Role };
+
+    // RECEPTIONIST cannot record IPD refund
+    await expect(recordIpdRefund(receptionist, admissionId, {
+      amount: 50,
+      paymentMethod: "CASH",
+      reason: "Unauthorized attempt",
+    })).rejects.toMatchObject({ statusCode: 403 });
+
+    // RECEPTIONIST cannot reverse IPD service line
+    await expect(ipdBillingService.reverseLine(receptionist, admissionId, "00000000-0000-0000-0000-000000000000", "Unauthorized attempt"))
+      .rejects.toMatchObject({ statusCode: 403 });
+
+    // BILLING_MANAGER is authorized and successfully records refund
+    const refund = await recordIpdRefund(billingManager, admissionId, {
+      amount: 50,
+      paymentMethod: "CASH",
+      reason: "Authorized refund check",
+    });
+    expect(refund.type).toBe("REFUND");
+
+    // For reversing a non-existent item, BILLING_MANAGER fails with 404 (NotFoundError), NOT 403 Forbidden
+    await expect(ipdBillingService.reverseLine(billingManager, admissionId, "00000000-0000-0000-0000-000000000000", "Authorized check"))
+      .rejects.toMatchObject({ statusCode: 404 });
   });
 });
