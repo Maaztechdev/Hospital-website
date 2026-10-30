@@ -233,6 +233,8 @@ export default function LabOrderDetail() {
   const canVerify = currentUser?.role === "admin" || currentUser?.role === "pathologist"
   const canAmend = canVerify
   const canProcessSamples = currentUser?.role === "admin" || currentUser?.role === "lab_technician"
+  const canVoidInvoice = ["admin", "billing_manager"].includes(currentUser?.role ?? "")
+  const canReceivePayment = ["admin", "billing_manager", "receptionist", "lab_technician"].includes(currentUser?.role ?? "")
   const openRejection = orderDetail?.sampleRejections?.filter((rejection) => !rejection.recollectedAt).at(-1)
   const ageGenderNote = [
     !orderDetail?.patient?.gender || orderDetail.patient.gender === "OTHER"
@@ -1093,7 +1095,7 @@ export default function LabOrderDetail() {
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--cp-border)]">
                 <div className="flex flex-wrap gap-2">
-                  {Number(orderDetail.invoice.balanceAmount ?? 0) > 0 && orderDetail.invoice.status !== "VOID" && (
+                  {canReceivePayment && Number(orderDetail.invoice.balanceAmount ?? 0) > 0 && orderDetail.invoice.status !== "VOID" && (
                     <Button size="sm" onClick={() => { setPaymentAmount(String(orderDetail.invoice!.balanceAmount)); setPaymentModalOpen(true); }} disabled={billingBusy}>
                       <Wallet className="h-4 w-4 mr-1.5" />
                       Receive Payment
@@ -1104,7 +1106,7 @@ export default function LabOrderDetail() {
                     Open in Billing
                   </Button>
                 </div>
-                {currentUser?.role === "admin" && orderDetail.invoice.status !== "VOID" && (
+                {canVoidInvoice && orderDetail.invoice.status !== "VOID" && (
                   <Button size="sm" variant="emergency" onClick={() => setVoidModalOpen(true)} disabled={billingBusy}>
                     <Ban className="h-4 w-4 mr-1.5" />
                     Void Invoice
