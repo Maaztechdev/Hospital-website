@@ -19,6 +19,10 @@ export const resetPasswordSchema = z.object({
   newPassword: passwordPolicySchema,
 });
 
+export const verifyResetTokenSchema = z.object({
+  token: z.string().min(1, "Reset token is required"),
+});
+
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: passwordPolicySchema,

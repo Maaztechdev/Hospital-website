@@ -35,6 +35,12 @@ export const authController = {
     sendSuccess(res, 200, { message: result.message });
   }),
 
+  verifyResetToken: asyncHandler(async (req: Request, res: Response) => {
+    const token = (req.query.token as string) || (req.body.token as string);
+    const result = await authService.verifyResetToken(token);
+    sendSuccess(res, 200, { data: result, message: "Reset token is valid" });
+  }),
+
   changePassword: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
     const result = await authService.changePassword(req.user.sub, req.body.currentPassword, req.body.newPassword);

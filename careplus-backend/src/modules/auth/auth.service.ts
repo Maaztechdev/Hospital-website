@@ -20,7 +20,9 @@ import {
   revokeAllUserRefreshTokens,
   createPasswordResetToken,
   consumePasswordResetToken,
+  verifyPasswordResetToken,
 } from "./token.utils";
+import { sendPasswordResetEmail } from "@common/utils/mailer";
 
 async function logAttempt(email: string, success: boolean, req: Request, userId?: string) {
   await prisma.authAttempt.create({
@@ -85,6 +87,11 @@ export const authService = {
             message: `Account for ${user.name} (${user.email}) has been locked out after ${attempts} failed login attempts.`,
             relatedEntityType: "User",
             relatedEntityId: user.id,
+            variables: {
+              userName: user.name,
+              userEmail: user.email,
+              failedAttempts: attempts,
+            },
           });
         }
         throw new LockedError("Account locked due to too many failed attempts.");
@@ -160,13 +167,28 @@ export const authService = {
     }
 
     const resetToken = await createPasswordResetToken(user.id);
+    const emailResult = await sendPasswordResetEmail(user.email, resetToken, user.name);
 
-    // In production this would be emailed. We return it here only in non-production
-    // environments to enable local/dev/test flows without an email provider.
     return {
       message: "If that account exists, a reset link has been sent.",
       ...(env.EXPOSE_DEV_RESET_TOKEN ? { devResetToken: resetToken } : {}),
+      deliveryMethod: emailResult.deliveryMethod,
     };
+  },
+
+  async verifyResetToken(token: string) {
+    const userId = await verifyPasswordResetToken(token);
+    if (!userId) {
+      throw new UnauthorizedError("Invalid or expired reset token");
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true, deletedAt: true, isActive: true },
+    });
+    if (!user || user.deletedAt || !user.isActive) {
+      throw new UnauthorizedError("Invalid or expired reset token");
+    }
+    return { valid: true, email: user.email };
   },
 
   async resetPassword(token: string, newPassword: string) {
