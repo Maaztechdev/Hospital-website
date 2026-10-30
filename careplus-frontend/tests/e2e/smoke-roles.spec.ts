@@ -6,6 +6,19 @@ const apiBase = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4100/api/v1"
 
 const ROLES = [
   {
+    role: "Billing Manager",
+    email: "billing-manager@careplus.local",
+    password: "Billing@12345",
+    pages: [
+      { label: "All billing", path: "/dashboard/billing" },
+      { label: "Patients", path: "/dashboard/patients" },
+      { label: "Ward Board", path: "/dashboard/ward" },
+      { label: "Lab billing", path: "/dashboard/lab?section=billing" },
+      { label: "Pharmacy billing", path: "/dashboard/pharmacy?section=billing" },
+      { label: "Ultrasound billing", path: "/dashboard/ultrasound?section=billing" },
+    ],
+  },
+  {
     role: "Admin",
     email: "admin@careplus.local",
     password: "Admin@12345",
