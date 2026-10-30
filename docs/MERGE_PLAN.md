@@ -83,3 +83,43 @@ After completing the merge and applying the proposed hand resolutions:
    - `npx playwright test tests/e2e/ot-workflow.spec.ts` (pass).
    - `npx playwright test tests/e2e/lab-payment-gating.spec.ts` (4/4 pass).
    - `npx playwright test tests/e2e/responsive-clinical-pages.spec.ts` (3 consecutive passes).
+
+
+---
+
+## 5. Bed-Rent Accrual Impact & Safe Backfill Strategy
+- **Rule A Definition**: Every admission receives 1 base day for admission plus 1 additional day for each daily cut-off instant (default 12:00 PKT) strictly after admission and at or before discharge/calculation end time.
+- **Risk Assessment on Real / Existing Data**:
+  - Admissions admitted in the morning (prior to 12:00 PKT) whose stay extended past 12:00 PKT on Day 1 were previously underbilled by 1 day because the old loop began checking cutoffs on Day 2.
+  - Active admissions: Will automatically accrue the correct days upon their next scheduled nightly accrual or when running bills / discharge invoices are viewed.
+  - Discharged & Finalized admissions: Modifying finalized IPD invoices directly poses accounting and legal risks (receipts already issued, patients settled).
+- **Safe Backfill Approach**:
+  1. Never mutate finalized invoices or settled payments automatically via migration scripts.
+  2. Run an audit query (reporting counts and admission numbers only) to identify all finalized admissions admitted before 12:00 PKT whose invoice closed with fewer bed-rent days than Rule A dictates.
+  3. Provide an administrative financial report to hospital billing management for review. If recovery or adjustment is warranted, hospital accountants issue standard adjustment/supplementary debit invoices manually per hospital policy.
+
+---
+
+## 6. Squash-Merge Command Sequence into `main` (Excluding .env Files)
+To safely merge `integration/pre-merge` into `main` without bringing any historical `.env` or `.env.test` file modifications:
+
+```bash
+# 1. Switch to main branch
+git checkout main
+
+# 2. Perform a squash merge without committing
+git merge --squash integration/pre-merge
+
+# 3. Unstage any .env or credential file modifications from the index
+git reset HEAD -- .env* careplus-backend/.env* careplus-frontend/.env*
+
+# 4. Discard any local modifications to env files, reverting them to main's versions
+git checkout -- .env* careplus-backend/.env* careplus-frontend/.env*
+
+# 5. Clean any untracked env copies if created
+git clean -fd -- .env* careplus-backend/.env* careplus-frontend/.env*
+
+# 6. Commit the clean squash merge
+git commit -m "feat: merge integration/pre-merge into main (stabilization, billing Rule A, and role runtime hardening)"
+```
+*(Do NOT run this sequence or push to remote until full approval is granted).*

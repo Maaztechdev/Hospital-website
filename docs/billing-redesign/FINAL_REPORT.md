@@ -354,11 +354,12 @@ Worked examples:
    - There are zero cut-off instants after admission and before discharge.
    - `billedDays = 1`
 2. Admit at 10:00; discharge next day at 11:00.
-   - The 12:00 cut-off on the next day is after admission but before discharge.
-   - It is the only cut-off instant in that interval.
-   - `billedDays = 1 + 1 = 2` only if the discharge is after the cut-off; with discharge at 11:00, it is before the cut-off, so the formula still yields `1`.
+   - Day 1 12:00 cut-off is strictly after admission (10:00) and before discharge (next day 11:00).
+   - Exactly 1 cut-off instant occurs in that interval (Day 1 at 12:00).
+   - `billedDays = 1 (base day) + 1 (Day 1 cut-off) = 2 days`.
 3. Admit at 10:00; discharge next day at 13:00.
-   - The next 12:00 cut-off is reached; the day count is `1 + 1 = 2`.
+   - Crosses two 12:00 cut-offs (Day 1 at 12:00 and Day 2 at 12:00).
+   - The day count is `1 (base day) + 2 (cut-offs) = 3 days`.
 4. Five-night stay:
    - If the admission is at 10:00 and the discharge is after the fifth cut-off, the function produces 5 billed days plus the first day, following the same formula across each daily boundary.
 
