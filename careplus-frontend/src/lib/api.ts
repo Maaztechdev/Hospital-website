@@ -1,17 +1,7 @@
 import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus, PrescriptionItem, AppointmentStatus } from "@/dashboard/types"
 import { formatBloodGroup, getHospitalDateKeyForTimestamp, normalizePakistaniPhone } from "@/dashboard/lib/format"
 
-function getApiBaseUrl(): string {
-  if (import.meta.env.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL.replace(/\/$/, "")
-  }
-  if (typeof window !== "undefined" && window.location.port === "5180") {
-    return "http://127.0.0.1:4100/api/v1"
-  }
-  return (import.meta.env.DEV ? "http://localhost:4000/api/v1" : "/api/v1").replace(/\/$/, "")
-}
-
-export const API_BASE_URL = getApiBaseUrl()
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "")
 export const apiAssetUrl = (url?: string | null) => url ? (url.startsWith("http") ? url : `${API_BASE_URL.replace(/\/api\/v1$/, "")}${url}`) : ""
 
 interface ApiEnvelope<T> {
