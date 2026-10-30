@@ -56,7 +56,7 @@ const ROLES_TO_TEST: RoleSpec[] = [
     expectedLanding: "/dashboard/billing",
     allowedPath: "/dashboard/billing",
     allowedApi: `${apiBase}/billing/summary`,
-    forbiddenApi: `${apiBase}/pharmacy/inventory`,
+    forbiddenApi: `${apiBase}/pharmacy/overview`,
   },
 ]
 
