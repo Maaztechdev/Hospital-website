@@ -24,7 +24,20 @@ function dateAtHospitalTime(date: string, time: string) {
   return new Date(`${date}T${time}:00+05:00`)
 }
 
-async function apiJson<T>(response: Awaited<ReturnType<APIRequestContext["get"]>>): Promise<T> {
+async function safeGet(request: APIRequestContext, url: string, options?: any) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await request.get(url, options)
+    } catch (e) {
+      if (attempt === 2) throw e
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+  throw new Error(`Failed to GET ${url}`)
+}
+
+async function apiJson<T>(responsePromise: Promise<Awaited<ReturnType<APIRequestContext["get"]>>> | Awaited<ReturnType<APIRequestContext["get"]>>): Promise<T> {
+  const response = await responsePromise
   expect(response.ok(), await response.text()).toBeTruthy()
   return (await response.json()).data as T
 }
@@ -62,7 +75,7 @@ async function createAppointmentsForQueue(
   for (let offset = 1; offset <= 45 && slots.length < 3; offset += 1) {
     const target = new Date(Date.now() + offset * 86_400_000)
     const date = hospitalDate(target)
-    const response = await request.get(`${apiBase}/appointments/doctors/${doctor.id}/slots?date=${date}`, { headers })
+    const response = await safeGet(request, `${apiBase}/appointments/doctors/${doctor.id}/slots?date=${date}`, { headers })
     const data = await apiJson<{ availableSlots: string[] }>(response)
     if (data.availableSlots.length >= 3) {
       targetDate = date
@@ -84,6 +97,7 @@ async function createAppointmentsForQueue(
         appointmentType: index === 2 ? "FOLLOW_UP" : "CONSULTATION",
         source: "WALK_IN",
         reason: `Doctor full flow ${index === 0 ? "A" : index === 1 ? "B" : "repeat"} ${suffix}`,
+        feePaid: true,
       },
     })
     expect(response.ok(), await response.text()).toBeTruthy()
@@ -145,11 +159,11 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
 
   try {
     const [doctors, beds, medicines, labTests, otRooms] = await Promise.all([
-      apiJson<Array<{ id: string; userId: string; name: string; user: { name: string }; department: { id: string } }>>(await request.get(`${apiBase}/appointments/doctors`, { headers: adminHeaders })),
-      apiJson<Array<{ id: string; status: string }>>(await request.get(`${apiBase}/wards/beds/availability`, { headers: adminHeaders })),
-      apiJson<Array<{ id: string; name: string; strength: string | null; form: string | null; isActive: boolean }>>(await request.get(`${apiBase}/pharmacy/medicines?limit=200`, { headers: adminHeaders })),
-      apiJson<Array<{ id: string; testName: string; isActive: boolean }>>(await request.get(`${apiBase}/lab/tests`, { headers: adminHeaders })),
-      apiJson<Array<{ id: string; name: string }>>(await request.get(`${apiBase}/ot/rooms`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; userId: string; name: string; user: { name: string }; department: { id: string } }>>(safeGet(request, `${apiBase}/appointments/doctors`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; status: string }>>(safeGet(request, `${apiBase}/wards/beds/availability`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; name: string; strength: string | null; form: string | null; isActive: boolean }>>(safeGet(request, `${apiBase}/pharmacy/medicines?limit=200`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; testName: string; isActive: boolean }>>(safeGet(request, `${apiBase}/lab/tests`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; name: string }>>(safeGet(request, `${apiBase}/ot/rooms`, { headers: adminHeaders })),
     ])
     const doctor = doctors.find((item) => item.userId === doctorSession.user.id)
     const medicine = medicines.find((item) => item.name.toLowerCase().includes("panadol") && item.isActive !== false) ?? medicines.find((item) => item.isActive !== false)
@@ -221,7 +235,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     await expect(page.getByText("Prescription signed", { exact: true })).toBeVisible()
     await completeSignedConsultation()
     const aConsultations = await apiJson<Array<{ id: string; bpSystolic: number | null; pulse: number | null; oxygenSaturation: number | null }>>(
-      await request.get(`${apiBase}/consultations?appointmentId=${appointments[0].id}`, { headers: doctorHeaders }),
+      safeGet(request, `${apiBase}/consultations?appointmentId=${appointments[0].id}`, { headers: doctorHeaders }),
     )
     expect(aConsultations).toHaveLength(1)
     expect(aConsultations[0]).toMatchObject({ bpSystolic: null, pulse: null, oxygenSaturation: null })
@@ -245,13 +259,13 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     await expect(page.getByText("Prescription signed", { exact: true })).toBeVisible()
     await completeSignedConsultation()
 
-    const consultationResponse = await request.get(`${apiBase}/consultations?appointmentId=${appointments[1].id}`, { headers: doctorHeaders })
+    const consultationResponse = await safeGet(request, `${apiBase}/consultations?appointmentId=${appointments[1].id}`, { headers: doctorHeaders })
     const consultationRows = await apiJson<Array<{ id: string; isCritical: boolean; criticalConfirmed: boolean }>>(consultationResponse)
     expect(consultationRows).toHaveLength(1)
     completedConsultationId = consultationRows[0].id
     expect(consultationRows[0]).toMatchObject({ isCritical: true, criticalConfirmed: true })
     const prescriptionRows = await apiJson<Array<{ id: string; consultationId: string; items: Array<{ medicineId: string | null; doseAmount: number; durationValue: number; durationUnit: string }> }>>(
-      await request.get(`${apiBase}/prescriptions?limit=100`, { headers: doctorHeaders }),
+      safeGet(request, `${apiBase}/prescriptions?limit=100`, { headers: doctorHeaders }),
     )
     const signedPrescription = prescriptionRows.find((item) => item.consultationId === completedConsultationId)
     expect(signedPrescription?.items[0]).toMatchObject({ medicineId: medicine!.id, doseAmount: 1, durationValue: 3, durationUnit: "days" })
@@ -298,7 +312,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     await admissionDialog.getByRole("button", { name: "Done" }).click()
 
     const admissionRows = await apiJson<Array<{ id: string; status: string; depositStatus: string }>>(
-      await request.get(`${apiBase}/wards/admissions?limit=100&patientId=${patientB.id}`, { headers: doctorHeaders }),
+      safeGet(request, `${apiBase}/wards/admissions?limit=100&patientId=${patientB.id}`, { headers: doctorHeaders }),
     )
     const admission = admissionRows.find((item) => item.status === "ACTIVE")
     expect(admission).toBeTruthy()
@@ -316,7 +330,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     const billBeforeDeposit = await apiJson<{
       totals: { paid: number | string }
       invoice: { payments: Array<{ purpose?: string; amount: number | string }> }
-    }>(await request.get(`${apiBase}/wards/admissions/${admissionId}/running-bill`, { headers: doctorHeaders }))
+    }>(safeGet(request, `${apiBase}/wards/admissions/${admissionId}/running-bill`, { headers: doctorHeaders }))
     const depositResponse = await request.post(`${apiBase}/wards/admissions/${admissionId}/deposits`, {
       headers: receptionistHeaders,
       data: { amount: 10_000, paymentMethod: "CASH", notes: "Doctor full-flow E2E advance deposit" },
@@ -325,7 +339,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     const billAfterDeposit = await apiJson<{
       totals: { paid: number | string }
       invoice: { payments: Array<{ purpose?: string; amount: number | string }> }
-    }>(await request.get(`${apiBase}/wards/admissions/${admissionId}/running-bill`, { headers: doctorHeaders }))
+    }>(safeGet(request, `${apiBase}/wards/admissions/${admissionId}/running-bill`, { headers: doctorHeaders }))
     expect(Number(billAfterDeposit.totals.paid)).toBe(Number(billBeforeDeposit.totals.paid) + 10_000)
     expect(billAfterDeposit.invoice.payments.some((payment) => payment.purpose === "DEPOSIT" && Number(payment.amount) === 10_000)).toBe(true)
 
@@ -392,6 +406,17 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     await expect(surgeryDetails.getByText("Completed", { exact: true }).first()).toBeVisible()
     await expect(page.getByText("Completed Today", { exact: true })).toBeVisible()
     await surgeryDetails.getByRole("button", { name: "Close", exact: true }).click()
+
+    const pendingInvoices = await prisma.invoice.findMany({
+      where: { patientId: patientB.id, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+    })
+    for (const inv of pendingInvoices) {
+      const payRes = await request.post(`${apiBase}/billing/invoices/${inv.id}/payments`, {
+        headers: receptionistHeaders,
+        data: { amount: Number(inv.balanceAmount), paymentMethod: "CASH", notes: "Clear balance before discharge" },
+      })
+      expect(payRes.ok(), await payRes.text()).toBeTruthy()
+    }
 
     await page.goto(`/dashboard/ward/round/${admissionId}`)
     await page.getByRole("button", { name: "Discharge", exact: true }).click()

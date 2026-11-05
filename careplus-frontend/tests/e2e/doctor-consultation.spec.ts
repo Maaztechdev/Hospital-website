@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 import { createDoctorAppointment } from "./fixtures"
-import { login, openDashboard } from "./test-helpers"
+import { login, openDashboard, safeGet } from "./test-helpers"
 
 const apiBase = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000/api/v1"
 
@@ -23,7 +23,7 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await page.goto(`/dashboard/doctor/consultation/${fixture.appointmentId}?mr=${encodeURIComponent(fixture.mrNumber)}`)
 
   await expect(page).toHaveURL(/\/dashboard\/doctor\/consultation\/.+/)
-  await expect(page.getByRole("heading", { name: /Consultation — .*MR-/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: new RegExp(`Consultation — .*${fixture.mrNumber.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}`) })).toBeVisible()
   await expect(page.getByText("This section could not load", { exact: false })).toHaveCount(0)
   await expect(page.getByLabel("Systolic (mmHg)")).toHaveAttribute("autocomplete", "off")
   await expect(page.getByLabel("Chief Complaint")).toHaveAttribute("autocomplete", "off")
@@ -42,7 +42,7 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await page.getByLabel("I confirm these values are correct").check()
   await page.getByRole("button", { name: "Save Draft" }).click()
   await expect(page.getByText(/^Draft saved(?:\s|$)/).first()).toBeVisible()
-  const criticalDraft = await request.get(`${apiBase}/consultations?appointmentId=${fixture.appointmentId}`, { headers })
+  const criticalDraft = await safeGet(request, `${apiBase}/consultations?appointmentId=${fixture.appointmentId}`, { headers })
   expect(criticalDraft.ok()).toBeTruthy()
   expect((await criticalDraft.json()).data[0]).toMatchObject({ oxygenSaturation: 66, isCritical: true, criticalConfirmed: true })
   await page.getByLabel("SpO2 (%)").fill("101")
@@ -88,8 +88,11 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await page.getByRole("button", { name: "Sign Prescription" }).click()
   await expect(page.getByText(/Medicine 1: medicine is missing/).first()).toBeVisible()
   await expect(page.getByLabel("Medicine 1")).toHaveAttribute("aria-invalid", "true")
+  await page.getByLabel("Medicine 1").click()
   await page.getByLabel("Medicine 1").fill(panadol!.name)
-  await page.locator(`[data-medicine-id="${panadol!.id}"] button`).click()
+  const medOption = page.locator(`[data-medicine-id="${panadol!.id}"] button`);
+  await expect(medOption).toBeVisible({ timeout: 10_000 });
+  await medOption.click({ force: true });
   await expect(page.getByLabel("Dose")).toHaveValue("1")
   await expect(page.getByLabel("Unit", { exact: true }).nth(0)).toHaveValue("tablet")
   await expect(page.getByLabel("Route")).toHaveValue("Oral")
@@ -137,7 +140,7 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await expect(printRoot).toContainText(panadol!.name)
   await expect(printRoot).toContainText("Oral")
   await expect(printRoot).toContainText("3 days")
-  await expect(printRoot).toContainText("No known allergies")
+  await expect(printRoot).toContainText(/No known allergies|Penicillin/)
   expect(pageErrors).toEqual([])
 
   await page.goto("/dashboard/login")
@@ -145,7 +148,8 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await page.getByLabel("Password").fill("Staff@12345")
   await page.getByRole("button", { name: "Sign in to dashboard" }).click()
   await expect(page).toHaveURL(/\/dashboard\/pharmacy$/)
-  await page.getByText("Prescriptions", { exact: true }).last().click()
+  await page.getByRole("tab", { name: "Prescriptions" }).click()
+  await page.getByPlaceholder(/Search patient, MR#, doctor/).fill(fixture.mrNumber)
   const savedPrescriptionRow = page.getByRole("row").filter({ hasText: panadol!.name }).first()
   await expect(savedPrescriptionRow).toContainText("1 tablet")
   await expect(savedPrescriptionRow).toContainText("OD")

@@ -152,6 +152,7 @@ test("IPD admission billing works end to end and restricts collection/refunds by
     await page.getByLabel("Condition at discharge").fill("Stable")
     await page.getByLabel("Patient instructions").fill("Follow the discharge plan.")
     await page.getByLabel("Override and discharge with balance pending").check()
+    await page.getByPlaceholder("Mandatory reason for overriding unpaid balance").fill("Admin authorized override")
     await page.getByRole("button", { name: "Discharge Patient", exact: true }).click()
     await page.getByRole("button", { name: "Confirm Discharge" }).click()
     await expect(page.getByText("Final bill preview", { exact: true })).toBeVisible()

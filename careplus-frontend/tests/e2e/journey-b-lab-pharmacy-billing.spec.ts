@@ -109,8 +109,11 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
   expect(resultRes.ok(), await resultRes.text()).toBeTruthy()
 
   // Verify lab report
+  const savedResultJson = (await resultRes.json()).data
+  const expectedUpdatedAt = savedResultJson?.amendedAt || savedResultJson?.createdAt || new Date().toISOString()
   const labVerifyRes = await request.post(`${apiBase}/lab/orders/${labOrder.id}/verify`, {
     headers: adminHeaders,
+    data: { expectedUpdatedAt },
   })
   expect(labVerifyRes.ok(), await labVerifyRes.text()).toBeTruthy()
 
@@ -183,15 +186,56 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
     name: string
     batches: Array<{ id: string; batchNumber: string; stockQuantity: number; expiryDate: string }>
   }>
-  const medWithStock = medicines.find((m) => m.batches.some((b) => b.stockQuantity >= 5)) ?? medicines[0]
-  expect(medWithStock, "Must have medicine with stock").toBeTruthy()
-  const sortedBatches = [...medWithStock.batches].sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
-  const earliestBatch = sortedBatches[0]
+  // Find a medicine where the earliest batch with positive stock has at least 5 units
+  let medWithStock: typeof medicines[0] | undefined
+  let earliestBatch: typeof medicines[0]["batches"][0] | undefined
+
+  for (const m of medicines) {
+    const positiveBatches = m.batches
+      .filter((b) => b.stockQuantity > 0)
+      .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+    if (positiveBatches.length > 0 && positiveBatches[0].stockQuantity >= 5) {
+      medWithStock = m
+      earliestBatch = positiveBatches[0]
+      break
+    }
+  }
+
+  if (!medWithStock || !earliestBatch) {
+    const medName = `Journey B Med ${Date.now()}`
+    const createRes = await request.post(`${apiBase}/pharmacy/medicines`, {
+      headers: adminHeaders,
+      data: {
+        name: medName,
+        genericName: "Paracetamol",
+        strength: "500mg",
+        form: "Tablet",
+        unitType: "TABLET",
+        initialBatch: {
+          batchNumber: `BAT-${Date.now().toString().slice(-6)}`,
+          expiryDate: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+          purchasePrice: 10,
+          sellingPrice: 15,
+          stockQuantity: 50,
+        },
+      },
+    })
+    expect(createRes.ok(), await createRes.text()).toBeTruthy()
+    const newMed = (await createRes.json()).data as {
+      id: string
+      name: string
+      batches: Array<{ id: string; batchNumber: string; stockQuantity: number; expiryDate: string }>
+    }
+    medWithStock = newMed
+    earliestBatch = newMed.batches[0]
+  }
+
   const initialStock = earliestBatch.stockQuantity
 
   // Create consultation and signed prescription
   const doctorsRes = await request.get(`${apiBase}/appointments/doctors`, { headers: adminHeaders })
-  const doctor = (await doctorsRes.json()).data[0] as { id: string; user: { name: string }; department?: { id: string } }
+  const allDoctors = (await doctorsRes.json()).data as Array<{ id: string; user?: { name: string }; name?: string; department?: { id: string } }>
+  const doctor = allDoctors.find((d) => d.name?.includes("Ahmed") || d.user?.name?.includes("Ahmed")) || allDoctors[0]
   let appointmentDate = ""
   let timeSlot = ""
   for (let offset = 1; offset <= 14; offset += 1) {
@@ -217,6 +261,8 @@ test("Patient Journey Spec B: Lab, Ultrasound, Pharmacy dispense/POS/void/khata,
       timeSlot,
       appointmentType: "NEW_VISIT",
       status: "CONFIRMED",
+      feePaid: true,
+      paymentMethod: "CASH",
     },
   })
   expect(apptRes.ok(), await apptRes.text()).toBeTruthy()

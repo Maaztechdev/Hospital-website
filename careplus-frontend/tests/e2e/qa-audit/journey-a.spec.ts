@@ -149,33 +149,18 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     expect(dbAppointment).toBeTruthy()
     const appointmentId = dbAppointment!.id
 
-    // Collect fee via Billing: Create Invoice for Consultation fee (2000 PKR)
-    const invoiceRes = await request.post(`${apiBase}/billing/invoices`, {
-      headers: recHeaders,
-      data: {
-        department: "RECEPTION",
-        patientId: dbPatient!.id,
-        appointmentId,
-        items: [
-          {
-            itemType: "CONSULTATION",
-            description: "Consultation Fee — Dr. Ahmed Khan",
-            quantity: 1,
-            unitPrice: 2000,
-            discount: 0,
-            discountType: "FLAT",
-          },
-        ],
-      },
+    // Collect fee: pay the appointment invoice created by default upon booking
+    const defaultInvoices = await prisma.invoice.findMany({
+      where: { appointmentId },
     })
-    expect(invoiceRes.ok(), await invoiceRes.text()).toBeTruthy()
-    const invoiceData = (await invoiceRes.json()).data as { id: string; invoiceNumber: string }
+    const unpaidInvoice = defaultInvoices.find((inv) => Number(inv.balanceAmount) > 0) ?? defaultInvoices[0]
+    expect(unpaidInvoice).toBeTruthy()
 
-    // Collect payment of 2000 PKR
-    const payRes = await request.post(`${apiBase}/billing/invoices/${invoiceData.id}/payments`, {
+    // Collect payment of the balance amount
+    const payRes = await request.post(`${apiBase}/billing/invoices/${unpaidInvoice.id}/payments`, {
       headers: recHeaders,
       data: {
-        amount: 2000,
+        amount: Number(unpaidInvoice.balanceAmount),
         paymentMethod: "CASH",
         notes: "Walk-in OPD Fee collected at reception",
       },
@@ -183,14 +168,14 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     expect(payRes.ok(), await payRes.text()).toBeTruthy()
 
     // Print receipt
-    await recPage.goto(`/dashboard/billing/${invoiceData.id}`)
+    await recPage.goto(`/dashboard/billing/${unpaidInvoice.id}`)
     await expect(recPage.getByRole("button", { name: "Print Receipt" })).toBeVisible({ timeout: 10_000 })
     await recPage.screenshot({ path: path.join(evidenceDir, "step1-fee-receipt.png") })
 
     reportLog.push({
       step: "1. Receptionist Patient Registration & Booking & Fee",
       status: "PASS",
-      details: `Registered ${patientName} (${mrNumber}), booked appointment #${dbAppointment?.tokenNumber} for ${bookingDate} ${bookingSlot}, collected 2000 PKR invoice ${invoiceData.invoiceNumber}`,
+      details: `Registered ${patientName} (${mrNumber}), booked appointment #${dbAppointment?.tokenNumber} for ${bookingDate} ${bookingSlot}, collected fee invoice ${unpaidInvoice.invoiceNumber}`,
       evidence: "qa-evidence/journey-a/step1-fee-receipt.png",
     })
 
@@ -472,7 +457,9 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     expect(labResultsRes.ok(), await labResultsRes.text()).toBeTruthy()
 
     // 6. Verify and Finalize lab report
-    const verifyLabRes = await request.post(`${apiBase}/lab/orders/${primaryLabOrder.id}/verify`, { headers: adminHeaders })
+    const labResJson = (await labResultsRes.json()).data
+    const expectedUpdatedAt = labResJson?.amendedAt || labResJson?.createdAt || new Date().toISOString()
+    const verifyLabRes = await request.post(`${apiBase}/lab/orders/${primaryLabOrder.id}/verify`, { headers: adminHeaders, data: { expectedUpdatedAt } })
     expect(verifyLabRes.ok(), await verifyLabRes.text()).toBeTruthy()
 
     // UI inspection of finalized lab order
@@ -661,9 +648,18 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     })
     expect(wardRoundRes.ok(), await wardRoundRes.text()).toBeTruthy()
 
-    // Discharge patient
+    // Settle IPD bill before discharge
+    const ipdInvoice = await prisma.invoice.findFirst({ where: { admissionId } })
+    if (ipdInvoice && Number(ipdInvoice.balanceAmount) > 0) {
+      await request.post(`${apiBase}/billing/invoices/${ipdInvoice.id}/payments`, {
+        headers: recHeaders,
+        data: { amount: Number(ipdInvoice.balanceAmount), paymentMethod: "CASH", notes: "Settling IPD before discharge" },
+      })
+    }
+
+    // Discharge patient via admin with override reason
     const dischargeRes = await request.post(`${apiBase}/wards/admissions/${admissionId}/discharge`, {
-      headers: docHeaders,
+      headers: adminHeaders,
       data: {
         diagnosis: "Acute Bronchitis — Resolved",
         courseInHospital: "Treated with IV antibiotics, bronchodilators, O2 therapy for 24 hours with complete symptom resolution.",
@@ -673,6 +669,7 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
         instructions: "Rest at home, complete antibiotic course, return if fever recurs",
         referral: "None",
         confirmUnpaidBalance: true,
+        overrideReason: "Emergency administrative clearance authorized for discharge",
       },
     })
     expect(dischargeRes.ok(), await dischargeRes.text()).toBeTruthy()

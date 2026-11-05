@@ -1,16 +1,8 @@
-import { test, expect, type APIRequestContext } from "@playwright/test"
-
-const apiBase = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000/api/v1"
-const admin = { email: "admin@careplus.local", password: "Admin@12345" }
-
-async function apiLogin(request: APIRequestContext) {
-  const response = await request.post(`${apiBase}/auth/login`, { data: admin })
-  expect(response.ok()).toBeTruthy()
-  return (await response.json()).data as { accessToken: string; refreshToken: string }
-}
+import { test, expect } from "@playwright/test"
+import { apiBase, login } from "./test-helpers"
 
 test("dashboard hydrates real pharmacy state after reload", async ({ page, request }) => {
-  const session = await apiLogin(request)
+  const session = await login(request)
   const headers = { Authorization: `Bearer ${session.accessToken}` }
   const suffix = Date.now().toString()
   const medicineName = `Dashboard Hydration ${suffix}`

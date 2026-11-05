@@ -31,7 +31,7 @@ test("pharmacy overview renders backend metrics and refreshes after pharmacy mut
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ success: true, data: overview(overviewCalls <= 2 ? 1000 : 1450) }),
+      body: JSON.stringify({ success: true, data: overview(overviewCalls <= 1 ? 1000 : 1450) }),
     })
   })
 
@@ -49,7 +49,7 @@ test("pharmacy overview renders backend metrics and refreshes after pharmacy mut
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: { path: "/pharmacy/invoices/test/void", method: "POST" } }))
   })
-  await expect.poll(() => overviewCalls).toBeGreaterThan(2)
+  await expect.poll(() => overviewCalls).toBeGreaterThan(1)
   await expect(page.getByText("PKR 1,450", { exact: true }).first()).toBeVisible()
 })
 

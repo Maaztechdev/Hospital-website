@@ -67,7 +67,10 @@ test("Lab order survives the complete backend round trip and reload", async ({ p
     expect(orderWithHistory.results).toHaveLength(2)
     expect(orderWithHistory.results.filter((item: { supersededById?: string | null }) => !item.supersededById)).toHaveLength(1)
   }
-  const verifyResponse = await request.post(`${apiBase}/lab/orders/${order.id}/verify`, { headers })
+  const currentOrder = await apiGet(request, `/lab/orders/${order.id}`, token)
+  const latestResult = currentOrder.results?.find((item: { supersededById?: string | null }) => !item.supersededById) || currentOrder.results?.[0]
+  const expectedUpdatedAt = latestResult?.amendedAt || latestResult?.createdAt || new Date().toISOString()
+  const verifyResponse = await request.post(`${apiBase}/lab/orders/${order.id}/verify`, { headers, data: { expectedUpdatedAt } })
   expect(verifyResponse.ok()).toBeTruthy()
   const verifiedOrder = (await verifyResponse.json()).data
   expect(verifiedOrder.verifiedBy).toBeTruthy()

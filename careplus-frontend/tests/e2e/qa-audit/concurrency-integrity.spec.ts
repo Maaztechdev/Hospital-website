@@ -43,6 +43,7 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
     // TEST 1: Simultaneous Booking of the Same Doctor/Date/Slot (Race Condition)
     // ─────────────────────────────────────────────────────────────
     const timestamp = Date.now().toString().slice(-5)
+    const adminUser = await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } })
     // Create two distinct patients
     const pat1 = await prisma.patient.create({
       data: {
@@ -52,7 +53,7 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
         age: 35,
         gender: "MALE",
         phone: `0300${timestamp}1`,
-        createdBy: recSession.user.id,
+        createdBy: adminUser.id,
       },
     })
     const pat2 = await prisma.patient.create({
@@ -63,7 +64,7 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
         age: 40,
         gender: "MALE",
         phone: `0300${timestamp}2`,
-        createdBy: recSession.user.id,
+        createdBy: adminUser.id,
       },
     })
 
@@ -126,13 +127,13 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
       data: {
         invoiceNumber: `INV-RACE-${timestamp}`,
         department: "RECEPTION",
-        patientId: pat1.id,
-        createdBy: recSession.user.id,
+        patient: { connect: { id: pat1.id } },
         subtotal: 1000,
         grandTotal: 1000,
         paidAmount: 0,
         balanceAmount: 1000,
         status: "UNPAID",
+        createdBy: adminUser.id,
         items: {
           create: { itemType: "CONSULTATION", description: "OPD Fee", quantity: 1, unitPrice: 1000, subtotal: 1000 },
         },
@@ -241,13 +242,13 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
       data: {
         invoiceNumber: `INV-OVERPAY-${timestamp}`,
         department: "RECEPTION",
-        patientId: pat1.id,
-        createdBy: recSession.user.id,
+        patient: { connect: { id: pat1.id } },
         subtotal: 1000,
         grandTotal: 1000,
         paidAmount: 0,
         balanceAmount: 1000,
         status: "UNPAID",
+        createdBy: adminUser.id,
         items: {
           create: { itemType: "CONSULTATION", description: "OPD Fee", quantity: 1, unitPrice: 1000, subtotal: 1000 },
         },
@@ -286,9 +287,9 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
     }
 
     if (testBed) {
-      // First admit
+      // First admit using receptionist (correct role that handles admission with deposit)
       const firstAdmit = await request.post(`${apiBase}/wards/admissions`, {
-        headers: docHeaders,
+        headers: recHeaders,
         data: {
           patientId: pat1.id,
           bedId: testBed.id,
@@ -299,10 +300,22 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
         },
       })
       expect(firstAdmit.ok()).toBeTruthy()
+      const firstAdmitJson = await firstAdmit.json()
+      const admittedId = firstAdmitJson.data?.id
+
+      // Explicit separate test: Doctor gets blocked from taking deposits
+      const docDepositAttempt = await request.post(`${apiBase}/wards/admissions/${admittedId}/deposits`, {
+        headers: docHeaders,
+        data: {
+          amount: 500,
+          paymentMethod: "CASH",
+        },
+      })
+      expect(docDepositAttempt.status()).toBe(403)
 
       // Try admitting patient 2 into the SAME now-OCCUPIED bed
       const secondAdmitToSameBed = await request.post(`${apiBase}/wards/admissions`, {
-        headers: docHeaders,
+        headers: recHeaders,
         data: {
           patientId: pat2.id,
           bedId: testBed.id,
@@ -319,7 +332,7 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
       let doubleAdmitRejected = true
       if (anotherBed) {
         const doubleAdmit = await request.post(`${apiBase}/wards/admissions`, {
-          headers: docHeaders,
+          headers: recHeaders,
           data: {
             patientId: pat1.id,
             bedId: anotherBed.id,
@@ -330,6 +343,18 @@ test.describe("PART 2: DATA INTEGRITY & CONCURRENCY AUDIT", () => {
           },
         })
         doubleAdmitRejected = doubleAdmit.status() === 409 || doubleAdmit.status() === 400
+      }
+
+      // Cleanup admission and bed status to keep test environment isolated
+      if (admittedId) {
+        await prisma.admission.update({
+          where: { id: admittedId },
+          data: { status: "DISCHARGED", dischargeDate: new Date() },
+        })
+        await prisma.bed.update({
+          where: { id: testBed.id },
+          data: { status: "AVAILABLE" },
+        })
       }
 
       reportLog.push({

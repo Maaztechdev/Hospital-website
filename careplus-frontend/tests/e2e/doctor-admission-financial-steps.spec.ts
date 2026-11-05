@@ -142,7 +142,7 @@ test("doctor admits in two steps without financial fields; receptionist admits w
         for (const admission of admissions.filter((item) => item.status === "ACTIVE")) {
           const discharged = await request.post(`${apiBase}/wards/admissions/${admission.id}/discharge`, {
             headers: adminHeaders,
-            data: { diagnosis: "E2E cleanup", conditionAtDischarge: "Stable", instructions: "Test cleanup", confirmUnpaidBalance: true },
+            data: { diagnosis: "E2E cleanup", conditionAtDischarge: "Stable", instructions: "Test cleanup", confirmUnpaidBalance: true, overrideReason: "E2E automated test cleanup override" },
           })
           expect(discharged.ok(), await discharged.text()).toBeTruthy()
           const available = await request.patch(`${apiBase}/wards/beds/${admission.bedId}/status`, { headers: adminHeaders, data: { status: "AVAILABLE" } })
