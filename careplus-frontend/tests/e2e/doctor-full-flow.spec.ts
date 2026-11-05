@@ -161,7 +161,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     const [doctors, beds, medicines, labTests, otRooms] = await Promise.all([
       apiJson<Array<{ id: string; userId: string; name: string; user: { name: string }; department: { id: string } }>>(safeGet(request, `${apiBase}/appointments/doctors`, { headers: adminHeaders })),
       apiJson<Array<{ id: string; status: string }>>(safeGet(request, `${apiBase}/wards/beds/availability`, { headers: adminHeaders })),
-      apiJson<Array<{ id: string; name: string; strength: string | null; form: string | null; isActive: boolean }>>(safeGet(request, `${apiBase}/pharmacy/medicines?limit=200`, { headers: adminHeaders })),
+      apiJson<Array<{ id: string; name: string; strength: string | null; form: string | null; isActive: boolean }>>(safeGet(request, `${apiBase}/pharmacy/medicines?search=Panadol`, { headers: adminHeaders })),
       apiJson<Array<{ id: string; testName: string; isActive: boolean }>>(safeGet(request, `${apiBase}/lab/tests`, { headers: adminHeaders })),
       apiJson<Array<{ id: string; name: string }>>(safeGet(request, `${apiBase}/ot/rooms`, { headers: adminHeaders })),
     ])

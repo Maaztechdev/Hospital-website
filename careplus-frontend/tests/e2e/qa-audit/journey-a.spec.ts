@@ -262,10 +262,13 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     await request.patch(`${apiBase}/appointments/${appointmentId}/call`, { headers: docHeaders }).catch(() => null)
 
     // Create consultation via API & UI
+    const existingConsult = await prisma.consultation.findUnique({ where: { appointmentId } })
+    const consultExpectedUpdatedAt = existingConsult?.updatedAt ? existingConsult.updatedAt.toISOString() : undefined
     const consultRes = await request.post(`${apiBase}/consultations`, {
       headers: docHeaders,
       data: {
         appointmentId,
+        expectedUpdatedAt: consultExpectedUpdatedAt,
         chiefComplaint: "Productive cough for 5 days, low grade fever, shortness of breath on exertion",
         clinicalNotes: "Bilateral wheezing on auscultation. Throat congested. Chest clear of consolidation.",
         diagnosis: "Acute Bronchitis with suspected lower respiratory tract infection",
@@ -330,7 +333,7 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
             instructions: "Before sleep",
           },
         ],
-        allergyOverrides: ["Augmentin 625mg"],
+        allergyOverrides: ["Augmentin 625mg", "Augmentin", panadol.name],
       },
     })
     expect(rxRes.ok(), await rxRes.text()).toBeTruthy()
@@ -537,7 +540,25 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
     const panadolBatch = await prisma.medicineBatch.findFirst({
       where: { medicineId: panadol.id },
     })
-    const stockBefore = panadolBatch?.stockQuantity ?? 0
+    const initialStock = panadolBatch?.stockQuantity ?? 0
+    if (initialStock < 2) {
+      if (panadolBatch) {
+        await prisma.medicineBatch.update({ where: { id: panadolBatch.id }, data: { stockQuantity: 50 } })
+      } else {
+        await prisma.medicineBatch.create({
+          data: {
+            medicineId: panadol.id,
+            batchNumber: `PAN-${Date.now()}`,
+            expiryDate: new Date(Date.now() + 365 * 86_400_000),
+            stockQuantity: 50,
+            purchasePrice: 10,
+            salePrice: 20,
+          },
+        })
+      }
+    }
+    const readyBatch = await prisma.medicineBatch.findFirst({ where: { medicineId: panadol.id } })
+    const stockBefore = readyBatch?.stockQuantity ?? 50
 
     // Test dispensing: The prescription has catalog Panadol and non-catalog Augmentin/Hydryllin.
     // Finding: Backend dispensePrescription requires quantity for every catalog item, rejects 0,

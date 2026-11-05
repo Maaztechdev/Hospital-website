@@ -40,6 +40,7 @@ process.env.PLAYWRIGHT_API_URL = apiURL
 
 // Hard assertion: database MUST end with _test
 const databaseUrl = process.env.DATABASE_URL ?? "postgresql://careplus:carepluspass123@localhost:5432/careplus_test?schema=public"
+process.env.DATABASE_URL = databaseUrl
 const dbMatch = databaseUrl.match(/\/([^/?]+)(\?|$)/)
 const dbName = dbMatch ? dbMatch[1] : ""
 if (!dbName || !dbName.endsWith("_test")) {

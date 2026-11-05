@@ -178,6 +178,7 @@ export const consultationsService = {
     followUpDate?: string;
     followUpInstructions?: string;
     referral?: string;
+    expectedUpdatedAt?: string;
   }, req?: Request) {
     const appointment = await prisma.appointment.findUnique({
       where: { id: input.appointmentId },

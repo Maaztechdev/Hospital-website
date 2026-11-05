@@ -1,3 +1,5 @@
+import fs from "fs"
+import path from "path"
 import { expect, type APIRequestContext, type Page } from "@playwright/test"
 
 export const apiBase = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000/api/v1"
@@ -66,7 +68,27 @@ export async function ensureAvailableBeds(
   minAvailable = 2
 ): Promise<Array<{ id: string; bedNumber: string; status: string }>> {
   // Hard safety guard: ensureAvailableBeds MUST only run in safe test environments
-  const dbUrl = process.env.DATABASE_URL ?? ""
+  let dbUrl = process.env.DATABASE_URL ?? ""
+  if (!dbUrl) {
+    try {
+      const candidates = [
+        path.resolve(process.cwd(), "../careplus-backend/.env.test"),
+        path.resolve(process.cwd(), "careplus-backend/.env.test"),
+        path.resolve(process.cwd(), ".env.test"),
+      ]
+      for (const c of candidates) {
+        if (fs.existsSync(c)) {
+          const match = fs.readFileSync(c, "utf-8").match(/^DATABASE_URL\s*=\s*["']?([^"'\r\n]+)/m)
+          if (match) {
+            dbUrl = match[1]
+            break
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
   const dbMatch = dbUrl.match(/\/([^/?]+)(\?|$)/)
   const dbName = dbMatch ? dbMatch[1] : ""
   const isTestDb = Boolean(dbName && dbName.endsWith("_test"))
@@ -74,7 +96,7 @@ export async function ensureAvailableBeds(
 
   if (!isTestDb || !isLocalTestPort) {
     throw new Error(
-      `CRITICAL TEST HARNESS SAFETY ABORT: ensureAvailableBeds requires BOTH a test database ending in "_test" AND a local test API port! (DATABASE_URL="${dbName}", apiBase="${apiBase}")`
+      `CRITICAL TEST HARNESS SAFETY ABORT: ensureAvailableBeds requires BOTH a test database ending in "_test" AND a local test API port (4000, 4100, 5180)! (DATABASE_URL="${dbName}", apiBase="${apiBase}")`
     )
   }
 

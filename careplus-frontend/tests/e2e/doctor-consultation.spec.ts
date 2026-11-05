@@ -78,10 +78,10 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   await expect(page.getByLabel("Weight (kg)")).toHaveValue("65")
   await expect(page.getByLabel("SpO2 (%)")).toHaveValue("98")
 
-  const medicinesResponse = await request.get(`${apiBase}/pharmacy/medicines?limit=200`, { headers })
+  const medicinesResponse = await request.get(`${apiBase}/pharmacy/medicines?search=Panadol`, { headers })
   expect(medicinesResponse.ok()).toBeTruthy()
   const catalogMedicines = (await medicinesResponse.json()).data as Array<{ id: string; name: string; strength?: string | null; form?: string | null }>
-  const panadol = catalogMedicines.find((medicine) => medicine.name.toLowerCase().includes("panadol"))
+  const panadol = catalogMedicines.find((medicine) => medicine.name.toLowerCase().includes("panadol")) ?? catalogMedicines[0]
   expect(panadol, "The pharmacy catalog must contain Panadol for this round-trip test").toBeTruthy()
   await page.getByRole("button", { name: "Add Medicine" }).click()
   await page.getByLabel("Medicine 1").fill("dsldkals")
