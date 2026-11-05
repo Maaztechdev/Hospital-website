@@ -84,12 +84,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       },
     });
 
-    otRoom = await prisma.otRoom.create({
-      data: {
-        roomName: `OT-Test-${suffix}`,
-        isActive: true,
-      },
-    });
+    // OT room will be created in beforeEach per test
 
     const ward = await prisma.ward.create({
       data: { wardName: `OT Ward ${suffix}`, wardType: "GENERAL", dailyRate: 150, capacity: 5 },
@@ -113,6 +108,35 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       },
     });
     serviceCharge = sc;
+  });
+
+  beforeEach(async () => {
+    otRoom = await prisma.otRoom.create({
+      data: {
+        roomName: `OT-Test-${crypto.randomUUID().slice(0, 8)}`,
+        isActive: true,
+      },
+    });
+  });
+
+  afterEach(async () => {
+    try {
+      if (otRoom) {
+        const surgeries = await prisma.surgery.findMany({
+          where: { otRoomId: otRoom.id },
+          select: { id: true },
+        });
+        const ids = surgeries.map((s) => s.id);
+        if (ids.length > 0) {
+          await prisma.surgeryStatusEvent.deleteMany({ where: { surgeryId: { in: ids } } });
+          await prisma.invoiceItem.deleteMany({ where: { sourceId: { in: ids } } });
+          await prisma.surgery.deleteMany({ where: { id: { in: ids } } });
+        }
+        await prisma.otRoom.delete({ where: { id: otRoom.id } });
+      }
+    } catch {
+      // Best-effort cleanup
+    }
   });
 
   afterAll(async () => {
@@ -144,7 +168,6 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       await prisma.bed.deleteMany({ where: { id: { in: [bed1Id, bed2Id] } } });
       await prisma.room.delete({ where: { id: roomId } });
       await prisma.ward.delete({ where: { id: wardId } });
-      if (otRoom) await prisma.otRoom.delete({ where: { id: otRoom.id } });
       await prisma.patient.deleteMany({ where: { id: { in: [patientA.id, patientB.id] } } });
     } catch {
       // Best-effort cleanup
@@ -164,7 +187,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       depositAmount: 0,
     });
 
-    const window = getEmergencyWindow(300);
+    const window = getEmergencyWindow(120);
 
     // Schedule surgery for Patient A but provide Patient B's admission
     await expect(
@@ -197,7 +220,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
     });
     expect(Number(ipdInvoiceBefore.grandTotal)).toBe(0);
 
-    const window = getEmergencyWindow(600);
+    const window = getEmergencyWindow(120);
 
     // Schedule without explicit admissionId -> should auto-link Patient A's active admission
     const scheduled = await otService.schedule(actorAdmin, {
@@ -261,7 +284,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
   });
 
   it("does not post any charge when completing outpatient surgery with no admission", async () => {
-    const window = getEmergencyWindow(900);
+    const window = getEmergencyWindow(120);
 
     // Create a new patient specifically without any admission
     const outPatient = await prisma.patient.create({
@@ -314,7 +337,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       where: { patientId: patientA.id, status: "ACTIVE" },
     });
 
-    const window = getEmergencyWindow(1200);
+    const window = getEmergencyWindow(120);
 
     const surg = await otService.schedule(actorAdmin, {
       ...window,
@@ -361,7 +384,7 @@ describe("Integration: Surgery IPD Billing and Admission Linking", () => {
       where: { patientId: patientA.id, status: "ACTIVE" },
     });
 
-    const window = getEmergencyWindow(1500);
+    const window = getEmergencyWindow(120);
 
     const surg = await otService.schedule(actorAdmin, {
       ...window,

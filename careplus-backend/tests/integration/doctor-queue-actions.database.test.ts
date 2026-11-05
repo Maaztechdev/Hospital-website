@@ -70,6 +70,8 @@ describe("Doctor queue actions (no-show & requeue)", () => {
       await prisma.appointment.deleteMany({ where: { id: { in: createdAppointmentIds } } });
       await prisma.appointmentTokenSequence.deleteMany({ where: { doctorId: doctorA.id } });
     }
+    await prisma.invoiceItem.deleteMany({ where: { invoice: { patientId: { in: [patientA.id, patientB.id] } } } });
+    await prisma.invoice.deleteMany({ where: { patientId: { in: [patientA.id, patientB.id] } } });
     await prisma.patient.deleteMany({ where: { id: { in: [patientA.id, patientB.id] } } });
     await prisma.doctor.deleteMany({ where: { id: { in: [doctorA.id, doctorB.id] } } });
     await prisma.user.deleteMany({ where: { id: { in: [adminUser.id, doctorAUser.id, doctorBUser.id, nurseUser.id] } } });

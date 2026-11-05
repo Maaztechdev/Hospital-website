@@ -112,4 +112,74 @@ describe("Backup service restore safety & retention", () => {
     expect(unlink).toHaveBeenCalled();
     expect(prisma.backup.delete).toHaveBeenCalledWith({ where: { id: "old-backup-id" } });
   });
+
+  it("aborts restore and protects DB when database checksum does not match manifest (corrupted/truncated archive)", async () => {
+    (prisma.backup.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: "backup-id",
+      filename: "careplus-backup-2026-08-25-120000.tar.gz",
+      sizeBytes: BigInt(42),
+    });
+    const fsPromises = jest.requireMock("node:fs/promises");
+    fsPromises.readFile.mockImplementation((filePath: string) => {
+      if (filePath.endsWith("manifest.json")) {
+        return Promise.resolve(
+          JSON.stringify({
+            version: "1.0",
+            schemaVersion: "20261023000000",
+            databaseChecksumSha256: "tampered-corrupted-hash-does-not-match",
+          })
+        );
+      }
+      return Promise.resolve(Buffer.from("test SQL"));
+    });
+
+    await expect(backupService.restore("backup-id", "correct", "admin-id", request)).rejects.toThrow(
+      "database dump checksum mismatch"
+    );
+    // Verified: psql was NEVER invoked to protect database integrity!
+    const calls = (execFile as unknown as jest.Mock).mock.calls;
+    const psqlCalled = calls.some((c) => c[0] === "psql");
+    expect(psqlCalled).toBe(false);
+  });
+
+  it("aborts restore when manifest version is incompatible", async () => {
+    (prisma.backup.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: "backup-id",
+      filename: "careplus-backup-2026-08-25-120000.tar.gz",
+      sizeBytes: BigInt(42),
+    });
+    const fsPromises = jest.requireMock("node:fs/promises");
+    fsPromises.readFile.mockImplementation((filePath: string) => {
+      if (filePath.endsWith("manifest.json")) {
+        return Promise.resolve(
+          JSON.stringify({
+            version: "99.0",
+            schemaVersion: "20990101000000",
+            databaseChecksumSha256: "some-hash",
+          })
+        );
+      }
+      return Promise.resolve(Buffer.from("test SQL"));
+    });
+
+    await expect(backupService.restore("backup-id", "correct", "admin-id", request)).rejects.toThrow(
+      "Incompatible backup format version"
+    );
+    const psqlCalled = (execFile as unknown as jest.Mock).mock.calls.some((c) => c[0] === "psql");
+    expect(psqlCalled).toBe(false);
+  });
+
+  it("aborts restore when SQL file is empty (truncated to 0 bytes)", async () => {
+    const fsPromises = jest.requireMock("node:fs/promises");
+    fsPromises.stat.mockImplementation((filePath: string) => {
+      if (filePath.endsWith(".sql")) return Promise.resolve({ size: 0 });
+      return Promise.resolve({ size: 42 });
+    });
+
+    await expect(backupService.restore("backup-id", "correct", "admin-id", request)).rejects.toThrow(
+      /SQL file is empty|dump failed/i
+    );
+    const psqlCalled = (execFile as unknown as jest.Mock).mock.calls.some((c) => c[0] === "psql");
+    expect(psqlCalled).toBe(false);
+  });
 });

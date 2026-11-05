@@ -103,8 +103,10 @@ describe("Integration: IPD billing", () => {
       await prisma.admission.delete({ where: { id: admissionId } });
     }
     if (serviceChargeId) await prisma.serviceCharge.deleteMany({ where: { id: serviceChargeId } });
-    if (batchId) await prisma.medicineBatch.deleteMany({ where: { id: batchId } });
-    if (medicineId) await prisma.medicine.deleteMany({ where: { id: medicineId } });
+    if (medicineId) {
+      await prisma.medicineBatch.deleteMany({ where: { medicineId } });
+      await prisma.medicine.deleteMany({ where: { id: medicineId } });
+    }
     const testBedIds = [firstBedId, secondBedId].filter(Boolean);
     if (testBedIds.length) {
       await prisma.bedRateHistory.deleteMany({ where: { bedId: { in: testBedIds } } });
@@ -332,8 +334,24 @@ describe("Integration: IPD billing", () => {
     const serviceReverseAllowed = new Set<Role>(["ADMIN", "BILLING_MANAGER"]);
     const orderAllowed = new Set<Role>(["DOCTOR", "NURSE"]);
     const pharmacyAllowed = new Set<Role>(["ADMIN", "PHARMACIST"]);
+    const rbacBatch = await prisma.medicineBatch.create({
+      data: {
+        medicineId,
+        batchNumber: `IPD-RBAC-${crypto.randomUUID().slice(0, 8)}`,
+        expiryDate: new Date(Date.now() + 30 * 86400000),
+        purchasePrice: 5,
+        sellingPrice: 25,
+        stockQuantity: 100,
+      },
+    });
+    const rbacOrder = await createWardMedicineOrder(
+      { ...actor, role: "NURSE" },
+      admissionId,
+      { orderNote: "RBAC order", items: [{ medicineId, quantity: 20 }] },
+    );
+    await issueWardMedicineOrder({ ...actor, role: "PHARMACIST" }, admissionId, rbacOrder.id);
     const returnedOrder = await prisma.wardMedicineOrder.findFirstOrThrow({
-      where: { admissionId, issuedAt: { not: null } },
+      where: { id: rbacOrder.id },
       include: { items: true },
     });
 
@@ -412,6 +430,10 @@ describe("Integration: IPD billing", () => {
         await expect(returnWardMedicine(roleActor, admissionId, returnedOrder.items[0].id, {
           quantity: 1,
           reason: "RBAC matrix",
+        })).resolves.toBeDefined();
+        await expect(returnWardMedicine(roleActor, admissionId, returnedOrder.items[0].id, {
+          quantity: 9999,
+          reason: "RBAC matrix",
         })).rejects.toMatchObject({ statusCode: 400 });
       } else {
         await expect(listWardMedicineOrders(roleActor, admissionId))
@@ -436,6 +458,7 @@ describe("Integration: IPD billing", () => {
       referral: "",
       instructions: "Follow up as scheduled",
       confirmUnpaidBalance: true,
+      overrideReason: "Approved for billing test",
     });
 
     const receptionist = { ...actor, role: "RECEPTIONIST" as Role };

@@ -1,5 +1,6 @@
 import request from "supertest";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { createApp } from "../../src/app";
 import { prisma } from "@config/prisma";
 import { resolvePrivateFile } from "@common/utils/privateFiles";
@@ -262,7 +263,6 @@ describe("TASK B: Server-side prescription PDF generation & share", () => {
       });
 
       const token = "V01dTokenTest123456789012345678901234567890";
-      const { createHash } = await import("node:crypto");
       const tokenHash = createHash("sha256").update(token).digest("hex");
 
       const voidShare = await prisma.prescriptionShare.create({
