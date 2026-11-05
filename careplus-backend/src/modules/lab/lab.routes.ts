@@ -33,6 +33,7 @@ import {
   labSettingsAssetParamSchema,
   labReportsQuerySchema,
   labBillingSettingsSchema,
+  verifyLabOrderBodySchema,
   labPackageSchema,
   listLabPackagesQuerySchema,
   listLabTestsQuerySchema,
@@ -197,7 +198,7 @@ export const labController = {
   }),
   verify: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw new UnauthorizedError();
-    const order = await labService.verify(req.user, req.params.id, req);
+    const order = await labService.verify(req.user, req.params.id, req, req.body?.expectedUpdatedAt);
     sendSuccess(res, 200, { data: order, message: "Result verified" });
   }),
   uploadReport: asyncHandler(async (req: Request, res: Response) => {
@@ -362,7 +363,7 @@ router.post(
   validate({ params: idParamSchema, body: amendResultSchema }),
   labController.amendResult
 );
-router.post("/orders/:id/verify", requireRole(["ADMIN", "PATHOLOGIST"]), validate({ params: idParamSchema }), labController.verify);
+router.post("/orders/:id/verify", requireRole(["ADMIN", "PATHOLOGIST"]), validate({ params: idParamSchema, body: verifyLabOrderBodySchema }), labController.verify);
 router.post(
   "/orders/:id/attachments",
   requireRole(["ADMIN", "LAB_TECHNICIAN", "PATHOLOGIST"]),

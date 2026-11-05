@@ -128,6 +128,7 @@ export const reviewUltrasoundSchema = z.object({
   impression: z.string().min(1).max(5000).optional(),
   structuredData: z.record(structuredValueSchema).optional(),
   amendmentReason: z.string().trim().min(1).max(1000).optional(),
+  expectedUpdatedAt: z.string().optional(),
 }).refine(({ findings, impression, structuredData }) => findings !== undefined || impression !== undefined || structuredData !== undefined, {
   message: "Provide at least one report field to update",
 });

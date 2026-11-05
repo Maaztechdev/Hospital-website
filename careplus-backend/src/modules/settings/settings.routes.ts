@@ -124,11 +124,21 @@ const departmentInclude = {
   _count: { select: { doctors: true, users: true, appointments: true } },
 } as const;
 
+function validateImageSignature(buffer: Buffer, mimeType: string): boolean {
+  if (mimeType === "image/jpeg") return buffer.length >= 3 && buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  if (mimeType === "image/png") return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mimeType === "image/webp") return buffer.length >= 12 && buffer.subarray(0, 4).toString() === "RIFF" && buffer.subarray(8, 12).toString() === "WEBP";
+  if (mimeType === "image/x-icon") return buffer.length >= 4 && buffer.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0]));
+  return false;
+}
+
 async function saveHospitalAsset(file: Express.Multer.File, type: "logo" | "favicon") {
   const maxBytes = type === "logo" ? 2 * 1024 * 1024 : 512 * 1024;
-  const allowed = type === "logo" ? ["image/png", "image/jpeg", "image/svg+xml"] : ["image/png", "image/jpeg", "image/svg+xml", "image/x-icon"];
-  if (file.size > maxBytes || !allowed.includes(file.mimetype)) throw new BadRequestError("Unsupported hospital asset or file size exceeded");
-  const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg", "image/x-icon": ".ico" }[file.mimetype];
+  const allowed = type === "logo" ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/webp", "image/x-icon"];
+  if (file.size > maxBytes || !allowed.includes(file.mimetype) || !validateImageSignature(file.buffer, file.mimetype)) {
+    throw new BadRequestError("Unsupported hospital asset, invalid file signature, or size exceeded. SVG is disallowed; use PNG, JPEG, or WebP.");
+  }
+  const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/x-icon": ".ico" }[file.mimetype];
   const relativePath = path.join("hospital-profile", `${randomUUID()}${extension}`);
   const absolutePath = path.join(path.resolve(env.UPLOAD_DIR), relativePath);
   await mkdir(path.dirname(absolutePath), { recursive: true, mode: 0o700 });
@@ -139,9 +149,11 @@ async function saveHospitalAsset(file: Express.Multer.File, type: "logo" | "favi
 
 async function savePrescriptionPadAsset(file: Express.Multer.File, type: "logo" | "qr-code") {
   const maxBytes = type === "logo" ? 2 * 1024 * 1024 : 1 * 1024 * 1024;
-  const allowed = ["image/png", "image/jpeg", "image/svg+xml"];
-  if (file.size > maxBytes || !allowed.includes(file.mimetype)) throw new BadRequestError("Unsupported prescription pad asset or file size exceeded");
-  const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg" }[file.mimetype];
+  const allowed = ["image/png", "image/jpeg", "image/webp"];
+  if (file.size > maxBytes || !allowed.includes(file.mimetype) || !validateImageSignature(file.buffer, file.mimetype)) {
+    throw new BadRequestError("Unsupported prescription pad asset, invalid file signature, or size exceeded. SVG is disallowed; use PNG, JPEG, or WebP.");
+  }
+  const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" }[file.mimetype];
   const relativePath = path.join("prescription-pad", `${randomUUID()}${extension}`);
   const absolutePath = path.join(path.resolve(env.UPLOAD_DIR), relativePath);
   await mkdir(path.dirname(absolutePath), { recursive: true, mode: 0o700 });

@@ -42,6 +42,10 @@ async function main() {
     logger.info(`API docs available at http://localhost:${env.PORT}/api-docs`);
   });
 
+  // Prevent race conditions where Node closes keep-alive sockets before client does (ECONNRESET)
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
   server.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") {
       logger.error(`Port ${env.PORT} is already in use. Stop the existing backend or run with a different PORT.`);

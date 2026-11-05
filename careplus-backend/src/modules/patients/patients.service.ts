@@ -688,28 +688,47 @@ export const patientsService = {
       }
     }
 
-    const patient = await prisma.$transaction(async (tx) => {
-      const mrNumber = await generateMrNumber(tx);
-      return tx.patient.create({
-        data: {
-          mrNumber,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          age: input.age,
-          gender: input.gender as never,
-          phone,
-          email: input.email,
-          address: address && address.toLowerCase() !== "none" ? address : undefined,
-          cnic: input.cnic,
-          bloodGroup: input.bloodGroup as never,
-          allergies: input.allergies ?? [],
-          emergencyContactName: input.emergencyContactName,
-          emergencyContactPhone: input.emergencyContactPhone,
-          notes: input.notes,
-          createdBy: actorId,
-        },
+    const normalizedCnic = input.cnic ? input.cnic.replace(/\D/g, "") : null;
+
+    let patient;
+    try {
+      patient = await prisma.$transaction(async (tx) => {
+        const mrNumber = await generateMrNumber(tx);
+        return tx.patient.create({
+          data: {
+            mrNumber,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            age: input.age,
+            gender: input.gender as never,
+            phone,
+            email: input.email,
+            address: address && address.toLowerCase() !== "none" ? address : undefined,
+            cnic: input.cnic,
+            normalizedCnic: normalizedCnic || null,
+            bloodGroup: input.bloodGroup as never,
+            allergies: input.allergies ?? [],
+            emergencyContactName: input.emergencyContactName,
+            emergencyContactPhone: input.emergencyContactPhone,
+            notes: input.notes,
+            createdBy: actorId,
+          },
+        });
       });
-    });
+    } catch (err: unknown) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const target = (err.meta as { target?: string[] | string })?.target;
+        const targetStr = Array.isArray(target) ? target.join(",") : String(target ?? "");
+        if (targetStr.includes("normalized_cnic") || targetStr.includes("cnic")) {
+          const existing = normalizedCnic ? await prisma.patient.findFirst({ where: { normalizedCnic, deletedAt: null } }) : null;
+          throw new ConflictError(
+            `A patient with CNIC ${input.cnic} is already registered${existing ? ` under MR: ${existing.mrNumber} (${existing.firstName} ${existing.lastName})` : ""}.`,
+            existing ? { existingPatientId: existing.id, existingMrNumber: existing.mrNumber } : undefined
+          );
+        }
+      }
+      throw err;
+    }
 
     await writeAuditLog({ userId: actorId, action: "CREATE", module: "patients", entityType: "Patient", entityId: patient.id, newValues: patient, req });
     return patient;
@@ -720,6 +739,9 @@ export const patientsService = {
     if (!existing) throw new NotFoundError("Patient not found");
 
     const data: Prisma.PatientUpdateInput = { ...input } as never;
+    if (input.cnic !== undefined) {
+      data.normalizedCnic = input.cnic ? input.cnic.replace(/\D/g, "") : null;
+    }
     if (typeof input.phone === "string") data.phone = input.phone.replace(/\D/g, "");
     if (typeof input.address === "string") {
       const address = input.address.trim();
@@ -728,7 +750,19 @@ export const patientsService = {
     if (typeof input.age === "number") {
       data.age = input.age;
     }
-    const updated = await prisma.patient.update({ where: { id }, data });
+    let updated;
+    try {
+      updated = await prisma.patient.update({ where: { id }, data });
+    } catch (err: unknown) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const target = (err.meta as { target?: string[] | string })?.target;
+        const targetStr = Array.isArray(target) ? target.join(",") : String(target ?? "");
+        if (targetStr.includes("normalized_cnic") || targetStr.includes("cnic")) {
+          throw new ConflictError(`A patient with this CNIC is already registered.`);
+        }
+      }
+      throw err;
+    }
 
     await writeAuditLog({
       userId: actorId,
@@ -750,6 +784,16 @@ export const patientsService = {
     const updated = await prisma.patient.update({ where: { id }, data: { deletedAt: new Date() } });
 
     await writeAuditLog({ userId: actorId, action: "DELETE", module: "patients", entityType: "Patient", entityId: id, oldValues: existing, req });
+    return updated;
+  },
+
+  async restore(actorId: string, id: string, req?: import("express").Request) {
+    const existing = await prisma.patient.findFirst({ where: { id, deletedAt: { not: null } } });
+    if (!existing) throw new NotFoundError("Deleted patient not found");
+
+    const updated = await prisma.patient.update({ where: { id }, data: { deletedAt: null } });
+
+    await writeAuditLog({ userId: actorId, action: "RESTORE", module: "patients", entityType: "Patient", entityId: id, newValues: updated, req });
     return updated;
   },
 

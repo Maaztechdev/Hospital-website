@@ -88,6 +88,7 @@ export const dischargeSchema = z.object({
   referral: z.string().trim().optional().default(""),
   instructions: z.string().trim().min(1, "Patient instructions are required"),
   confirmUnpaidBalance: z.boolean().default(false),
+  overrideReason: z.string().trim().optional(),
 });
 
 export const idParamSchema = z.object({ id: z.string().uuid() });

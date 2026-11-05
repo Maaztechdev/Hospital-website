@@ -45,6 +45,7 @@ const consultationFields = {
   followUpDate: z.string().date().optional(),
   followUpInstructions: z.string().max(4000).optional(),
   referral: z.string().max(500).optional(),
+  expectedUpdatedAt: z.string().optional(),
 };
 
 export const createConsultationSchema = z.object({

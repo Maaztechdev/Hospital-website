@@ -45,6 +45,9 @@ type LabResultInput = {
   reportRemarks?: string;
   amendmentReason?: string;
   inventoryOverrideReason?: string;
+  expectedResultId?: string;
+  expectedCreatedAt?: string;
+  expectedUpdatedAt?: string;
 };
 
 const LAB_SAME_USER_VERIFICATION_SETTING = "lab.allow_same_user_enter_verify";
@@ -1405,6 +1408,26 @@ export const labService = {
         orderBy: { createdAt: "desc" },
       });
       if (amendmentMode && !previous) throw new NotFoundError("No active result exists to amend");
+
+      if (previous) {
+        if (!input.expectedUpdatedAt && !input.expectedResultId) {
+          throw new BadRequestError("expectedUpdatedAt is required");
+        }
+        if (input.expectedResultId && previous.id !== input.expectedResultId) {
+          throw new ConflictError("This record was changed by another user, reload");
+        }
+        if (input.expectedCreatedAt) {
+          if (Math.abs(new Date(input.expectedCreatedAt).getTime() - new Date(previous.createdAt).getTime()) > 1000) {
+            throw new ConflictError("This record was changed by another user, reload");
+          }
+        }
+        if (input.expectedUpdatedAt) {
+          const prevTimestamp = (previous.amendedAt || previous.createdAt).getTime();
+          if (Math.abs(new Date(input.expectedUpdatedAt).getTime() - prevTimestamp) > 1000) {
+            throw new ConflictError("This record was changed by another user, reload");
+          }
+        }
+      }
       const created = await tx.labResult.create({
         data: {
           labOrderId: id,
@@ -1513,7 +1536,7 @@ export const labService = {
     return labService.enterResult(actor, labOrderId, { ...resultInput, amendmentReason: reason }, req, true);
   },
 
-  async verify(actor: AccessTokenPayload, id: string, req?: Request) {
+  async verify(actor: AccessTokenPayload, id: string, req?: Request, expectedUpdatedAt?: string) {
     if (!["ADMIN", "PATHOLOGIST"].includes(actor.role)) {
       throw new ForbiddenError("Only an authorized pathologist may verify a lab result");
     }
@@ -1535,6 +1558,14 @@ export const labService = {
         orderBy: { createdAt: "desc" },
       });
       if (!result) throw new ConflictError("A saved result is required before verification");
+
+      if (!expectedUpdatedAt) {
+        throw new BadRequestError("expectedUpdatedAt is required");
+      }
+      const resultTimestamp = (result.amendedAt || result.createdAt).getTime();
+      if (Math.abs(new Date(expectedUpdatedAt).getTime() - resultTimestamp) > 1000) {
+        throw new ConflictError("This record was changed by another user, reload");
+      }
 
       // Strictly block finalizing with missing required fields
       if (order.testId) {

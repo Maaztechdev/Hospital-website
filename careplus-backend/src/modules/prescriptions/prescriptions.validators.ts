@@ -56,11 +56,22 @@ export const prescriptionTemplateSchema = z.object({
   items: z.array(templateItemSchema).min(1).max(100),
 });
 
+export const updatePrescriptionSchema = z.object({
+  expectedUpdatedAt: z.string().optional(),
+  items: prescriptionItemsSchema.optional(),
+  padData: prescriptionPadDataSchema.optional(),
+  allergyOverrides: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+});
+
+export const signPrescriptionSchema = z.object({
+  expectedUpdatedAt: z.string().optional(),
+});
+
 export const idParamSchema = z.object({ id: z.string().uuid() });
 
 export const listPrescriptionsQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   patientId: z.string().uuid().optional(),
-  status: z.enum(["DRAFT", "SIGNED", "COMPLETED", "DISPENSED", "VOID"]).optional(),
+  status: z.enum(["DRAFT", "SIGNED", "COMPLETED", "DISPENSED", "PARTIALLY_DISPENSED", "VOID"]).optional(),
 });

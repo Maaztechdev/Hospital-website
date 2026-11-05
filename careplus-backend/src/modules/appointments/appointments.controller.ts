@@ -13,10 +13,10 @@ async function serializeAppointment<T extends { id: string }>(appointment: T) {
 export const appointmentsController = {
   list: asyncHandler(async (req: Request, res: Response) => {
     const page = getPageParams(req);
-    const { date, doctorId, departmentId, status } = req.query as Record<string, string | undefined>;
+    const { date, doctorId, departmentId, status, cursorCreatedAt, cursorId } = req.query as Record<string, string | undefined>;
     const sort = req.query.sort === "recentlyCreated" ? "recentlyCreated" : "date";
     if (!req.user) throw new UnauthorizedError();
-    const { items, total } = await appointmentsService.list(req.user, { ...page, date, doctorId, departmentId, status, sort });
+    const { items, total } = await appointmentsService.list(req.user, { ...page, date, doctorId, departmentId, status, sort, cursorCreatedAt, cursorId });
     sendSuccess(res, 200, { data: await serializeAppointmentDateFields(items), pagination: paginationMeta(page.page, page.limit, total) });
   }),
 
@@ -91,6 +91,12 @@ export const appointmentsController = {
     if (!req.user) throw new UnauthorizedError();
     const appt = await appointmentsService.startConsultation(req.user, req.params.id, req);
     sendSuccess(res, 200, { data: await serializeAppointment(appt), message: "Consultation started" });
+  }),
+
+  waiveFee: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    const result = await appointmentsService.waiveFee(req.user, req.params.id, req.body.reason, req);
+    sendSuccess(res, 200, { data: result, message: "Consultation fee waived" });
   }),
 
   requeue: asyncHandler(async (req: Request, res: Response) => {

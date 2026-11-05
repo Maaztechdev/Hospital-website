@@ -118,6 +118,9 @@ export const enterResultSchema = z.object({
   technicianNotes: z.string().max(1000).optional(),
   reportRemarks: z.string().max(1000).optional(),
   inventoryOverrideReason: z.string().trim().min(1).max(500).optional(),
+  expectedResultId: z.string().optional(),
+  expectedCreatedAt: z.string().optional(),
+  expectedUpdatedAt: z.string().optional(),
 }).superRefine((result, context) => {
   if (!result.parameters?.length && result.resultValue == null) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Enter values for the test parameters", path: ["parameters"] });
@@ -142,6 +145,7 @@ export const uploadReportSchema = z.object({
 });
 
 export const idParamSchema = z.object({ id: z.string().uuid() });
+export const verifyLabOrderBodySchema = z.object({ expectedUpdatedAt: z.string().optional() }).optional();
 
 export const listLabOrdersQuerySchema = z.object({
   page: z.string().optional(),

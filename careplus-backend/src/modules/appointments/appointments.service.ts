@@ -1,8 +1,9 @@
+import { sseService } from "@modules/realtime/sse.service";
 import { Prisma, AppointmentStatus, Gender } from "@prisma/client";
 import { Request } from "express";
 import { randomUUID } from "crypto";
 import { prisma } from "@config/prisma";
-import { BadRequestError, ConflictError, NotFoundError } from "@common/errors/AppError";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { notifyUser } from "@common/utils/notify";
 import { generateMrNumber, generateNextAppointmentToken, generateDepartmentInvoiceNumber } from "@common/utils/sequenceGenerators";
@@ -71,6 +72,8 @@ interface CreateAppointmentInput {
   generateInvoice?: boolean;
   feePaid?: boolean;
   paymentMethod?: string;
+  feeWaived?: boolean;
+  feeWaivedReason?: string;
 }
 
 interface PublicAppointmentInput {
@@ -267,7 +270,7 @@ export const appointmentsService = {
     }
   },
 
-  async list(actor: AccessTokenPayload, params: PageParams & { date?: string; doctorId?: string; departmentId?: string; status?: string; sort?: "date" | "recentlyCreated" }) {
+  async list(actor: AccessTokenPayload, params: PageParams & { date?: string; doctorId?: string; departmentId?: string; status?: string; sort?: "date" | "recentlyCreated"; cursorCreatedAt?: string; cursorId?: string }) {
     await applyStaleAppointmentStatuses();
 
     const actorDoctorId = await getActorDoctorId(actor);
@@ -378,10 +381,22 @@ export const appointmentsService = {
           )
         `;
 
-        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
-          const fee = Number(doctor.consultationFee);
+        const shouldGenerateInvoice = input.generateInvoice !== false;
+        const fee = Number(doctor.consultationFee ?? 0);
+        if (shouldGenerateInvoice && fee > 0) {
           const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
-          const isPaid = Boolean(input.feePaid);
+          const isWaived = Boolean(input.feeWaived);
+          const isPaid = Boolean(input.feePaid) || isWaived;
+
+          if (isWaived) {
+            if (!["ADMIN", "RECEPTIONIST", "BILLING_MANAGER"].includes(actor.role)) {
+              throw new ForbiddenError("Only an administrator, receptionist, or billing manager can waive consultation fees.");
+            }
+            if (!input.feeWaivedReason || input.feeWaivedReason.trim().length === 0) {
+              throw new BadRequestError("A valid reason is required to waive the OPD consultation fee.");
+            }
+          }
+
           const inv = await tx.invoice.create({
             data: {
               invoiceNumber,
@@ -390,20 +405,20 @@ export const appointmentsService = {
               department: "RECEPTION",
               status: isPaid ? "PAID" : "FINALIZED",
               subtotal: fee,
-              discountAmount: 0,
+              discountAmount: isWaived ? fee : 0,
               taxAmount: 0,
-              grandTotal: fee,
-              paidAmount: isPaid ? fee : 0,
+              grandTotal: isWaived ? 0 : fee,
+              paidAmount: isWaived ? 0 : (isPaid ? fee : 0),
               balanceAmount: isPaid ? 0 : fee,
               createdBy: actorId,
               items: {
                 create: {
                   itemType: "CONSULTATION",
-                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
+                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}${isWaived ? " (Fee Waived)" : ""}`,
                   quantity: 1,
                   unitPrice: fee,
-                  discount: 0,
-                  subtotal: fee,
+                  discount: isWaived ? fee : 0,
+                  subtotal: isWaived ? 0 : fee,
                   sourceType: "APPOINTMENT",
                   sourceId: appointmentId,
                   sourceDepartment: "RECEPTION",
@@ -411,7 +426,8 @@ export const appointmentsService = {
               },
             },
           });
-          if (isPaid) {
+
+          if (isPaid && !isWaived) {
             await tx.payment.create({
               data: {
                 invoiceId: inv.id,
@@ -423,99 +439,23 @@ export const appointmentsService = {
               },
             });
           }
-        }
 
-        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
-          const fee = Number(doctor.consultationFee);
-          const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
-          const isPaid = Boolean(input.feePaid);
-          const inv = await tx.invoice.create({
-            data: {
-              invoiceNumber,
-              patientId: input.patientId,
-              appointmentId,
-              department: "RECEPTION",
-              status: isPaid ? "PAID" : "FINALIZED",
-              subtotal: fee,
-              discountAmount: 0,
-              taxAmount: 0,
-              grandTotal: fee,
-              paidAmount: isPaid ? fee : 0,
-              balanceAmount: isPaid ? 0 : fee,
-              createdBy: actorId,
-              items: {
-                create: {
-                  itemType: "CONSULTATION",
-                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
-                  quantity: 1,
-                  unitPrice: fee,
-                  discount: 0,
-                  subtotal: fee,
-                  sourceType: "APPOINTMENT",
-                  sourceId: appointmentId,
-                  sourceDepartment: "RECEPTION",
-                },
-              },
-            },
-          });
-          if (isPaid) {
-            await tx.payment.create({
-              data: {
+          if (isWaived) {
+            await writeAuditLog({
+              userId: actorId,
+              action: "UPDATE",
+              module: "appointments",
+              entityType: "AppointmentFeeWaiver",
+              entityId: appointmentId,
+              reason: `FEE_WAIVED: ${input.feeWaivedReason!.trim()}`,
+              newValues: {
+                fee,
+                feeWaived: true,
+                feeWaivedReason: input.feeWaivedReason!.trim(),
                 invoiceId: inv.id,
-                amount: fee,
-                paymentMethod: (input.paymentMethod as never) ?? "CASH",
-                purpose: "PAYMENT",
-                notes: `OPD Consultation Fee collected at Reception for Token #${nextToken}`,
-                createdBy: actorId,
               },
-            });
-          }
-        }
-
-        if (input.generateInvoice && doctor.consultationFee && Number(doctor.consultationFee) > 0) {
-          const fee = Number(doctor.consultationFee);
-          const invoiceNumber = await generateDepartmentInvoiceNumber(tx, "RECEPTION", new Date(date));
-          const isPaid = Boolean(input.feePaid);
-          const inv = await tx.invoice.create({
-            data: {
-              invoiceNumber,
-              patientId: input.patientId,
-              appointmentId,
-              department: "RECEPTION",
-              status: isPaid ? "PAID" : "FINALIZED",
-              subtotal: fee,
-              discountAmount: 0,
-              taxAmount: 0,
-              grandTotal: fee,
-              paidAmount: isPaid ? fee : 0,
-              balanceAmount: isPaid ? 0 : fee,
-              createdBy: actorId,
-              items: {
-                create: {
-                  itemType: "CONSULTATION",
-                  description: `OPD Consultation - Dr. ${doctor.user?.name ?? doctor.specialization}`,
-                  quantity: 1,
-                  unitPrice: fee,
-                  discount: 0,
-                  subtotal: fee,
-                  sourceType: "APPOINTMENT",
-                  sourceId: appointmentId,
-                  sourceDepartment: "RECEPTION",
-                },
-              },
-            },
-          });
-          if (isPaid) {
-            await tx.payment.create({
-              data: {
-                invoiceId: inv.id,
-                amount: fee,
-                paymentMethod: (input.paymentMethod as never) ?? "CASH",
-                purpose: "CONSULTATION",
-                notes: `OPD Consultation Fee collected at Reception for Token #${nextToken}`,
-                createdBy: actorId,
-              },
-            });
+              req,
+            }, tx);
           }
         }
 
@@ -527,6 +467,7 @@ export const appointmentsService = {
 
       const [auditAppointment] = await serializeAppointmentDateFields([appointment]);
       await writeAuditLog({ userId: actorId, action: "CREATE", module: "appointments", entityType: "Appointment", entityId: appointment.id, newValues: auditAppointment, req });
+      sseService.broadcast({ type: "queue:updated", targetRoles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"], targetDoctorId: doctor.id });
       await notifyUser({
         userId: doctor.userId,
         notificationType: appointment.status === "CONFIRMED" ? "APPOINTMENT_CONFIRMED" : "APPOINTMENT_PENDING",
@@ -572,11 +513,47 @@ export const appointmentsService = {
 
     const actorId = actor.sub;
     const data: Prisma.AppointmentUpdateInput = { status: to, ...extra };
-    if (to === "WAITING") data.waitingSince = new Date();
+    if (to === "WAITING" || to === "IN_CONSULTATION") {
+      const unpaidInvoice = await prisma.invoice.findFirst({
+        where: { appointmentId: id, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+      });
+      if (unpaidInvoice && Number(unpaidInvoice.balanceAmount) > 0) {
+        if (extra?.feeWaived) {
+          if (!["ADMIN", "RECEPTIONIST", "BILLING_MANAGER"].includes(actor.role)) {
+            throw new ForbiddenError("Only an administrator, receptionist, or billing manager can waive consultation fees.");
+          }
+          const reason = typeof extra.feeWaivedReason === "string" ? extra.feeWaivedReason.trim() : "";
+          if (!reason) {
+            throw new BadRequestError("A valid reason is required to waive the consultation fee.");
+          }
+          await prisma.invoice.update({
+            where: { id: unpaidInvoice.id },
+            data: { status: "PAID", balanceAmount: 0, discountAmount: unpaidInvoice.grandTotal },
+          });
+          await writeAuditLog({
+            userId: actorId,
+            action: "UPDATE",
+            module: "appointments",
+            entityType: "AppointmentFeeWaiver",
+            entityId: id,
+            reason: `FEE_WAIVED: ${reason}`,
+            newValues: { invoiceId: unpaidInvoice.id, waivedAmount: unpaidInvoice.balanceAmount, reason },
+            req,
+          });
+        } else {
+          throw new BadRequestError(
+            `Consultation fee of PKR ${unpaidInvoice.balanceAmount} is unpaid. Payment must be collected or an authorized fee waiver reason provided before activating into queue.`
+          );
+        }
+      }
+      data.waitingSince = new Date();
+    }
     if (to === "CONFIRMED") data.approvedBy = actorId;
 
     const updated = await prisma.appointment.update({ where: { id }, data });
 
+    sseService.broadcast({ type: "appointment:updated", targetRoles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"], targetDoctorId: appt.doctorId });
+    sseService.broadcast({ type: "queue:updated", targetRoles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"], targetDoctorId: appt.doctorId });
     await writeAuditLog({
       userId: actorId,
       action: "STATUS_CHANGE",
@@ -756,6 +733,15 @@ export const appointmentsService = {
       assertAppointmentActionAllowed(next.status, "CALL_NEXT");
       assertTransition(next.status, "WAITING");
 
+      const unpaidInvoice = await tx.invoice.findFirst({
+        where: { appointmentId: next.id, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+      });
+      if (unpaidInvoice && Number(unpaidInvoice.balanceAmount) > 0) {
+        throw new BadRequestError(
+          `Cannot call Token #${next.tokenNumber}: Consultation fee of PKR ${unpaidInvoice.balanceAmount} is unpaid. Payment must be collected or waived at reception before patient can be called.`
+        );
+      }
+
       const updated = await tx.appointment.update({
         where: { id: next.id },
         data: { status: "WAITING", waitingSince: new Date() },
@@ -776,7 +762,46 @@ export const appointmentsService = {
       req,
     });
 
+    sseService.broadcast({ type: "queue:updated", targetRoles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"], targetDoctorId: doctorId });
     return result.appointment;
+  },
+
+  async waiveFee(actor: AccessTokenPayload, id: string, reason: string, req?: Request) {
+    if (!["ADMIN", "RECEPTIONIST", "BILLING_MANAGER"].includes(actor.role)) {
+      throw new ForbiddenError("Only an administrator, receptionist, or billing manager can waive consultation fees.");
+    }
+    const appt = await prisma.appointment.findUnique({ where: { id } });
+    if (!appt) throw new NotFoundError("Appointment not found");
+
+    const unpaidInvoice = await prisma.invoice.findFirst({
+      where: { appointmentId: id, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+    });
+    if (!unpaidInvoice) {
+      throw new ConflictError("No unpaid consultation fee found for this appointment.");
+    }
+
+    const updated = await prisma.invoice.update({
+      where: { id: unpaidInvoice.id },
+      data: {
+        status: "PAID",
+        discountAmount: unpaidInvoice.grandTotal,
+        balanceAmount: 0,
+      },
+    });
+
+    await writeAuditLog({
+      userId: actor.sub,
+      action: "UPDATE",
+      module: "appointments",
+      entityType: "AppointmentFeeWaiver",
+      entityId: id,
+      reason: `FEE_WAIVED: ${reason.trim()}`,
+      oldValues: { balanceAmount: unpaidInvoice.balanceAmount },
+      newValues: { invoiceId: updated.id, waivedAmount: unpaidInvoice.balanceAmount, reason: reason.trim() },
+      req,
+    });
+
+    return { appointment: appt, invoice: updated };
   },
 
   async requeue(actor: AccessTokenPayload, id: string, req?: Request) {

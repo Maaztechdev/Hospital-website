@@ -63,6 +63,16 @@ export const authService = {
     if (!user || user.deletedAt || !user.isActive) {
       await recordFailedLogin(lockKey, env.ACCOUNT_LOCKOUT_WINDOW_SECONDS);
       await logAttempt(email, false, req);
+      await writeAuditLog({
+        userId: user?.id ?? null,
+        action: "LOGIN_FAILED",
+        module: "auth",
+        entityType: "User",
+        entityId: user?.id ?? null,
+        reason: "Invalid email or inactive user",
+        newValues: { email },
+        req,
+      });
       throw new UnauthorizedError("Invalid email or password");
     }
 
@@ -70,6 +80,16 @@ export const authService = {
     if (!passwordValid) {
       const attempts = await recordFailedLogin(lockKey, env.ACCOUNT_LOCKOUT_WINDOW_SECONDS);
       await logAttempt(email, false, req, user.id);
+      await writeAuditLog({
+        userId: user.id,
+        action: "LOGIN_FAILED",
+        module: "auth",
+        entityType: "User",
+        entityId: user.id,
+        reason: "Incorrect password",
+        newValues: { email, failedAttempts: attempts },
+        req,
+      });
       if (attempts >= env.ACCOUNT_LOCKOUT_MAX_ATTEMPTS) {
         if (attempts === env.ACCOUNT_LOCKOUT_MAX_ATTEMPTS) {
           await writeAuditLog({

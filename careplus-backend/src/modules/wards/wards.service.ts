@@ -1,7 +1,8 @@
+import { sseService } from "@modules/realtime/sse.service";
 import { BedStatus, Prisma, WardType } from "@prisma/client";
 import { Request } from "express";
 import { prisma } from "@config/prisma";
-import { ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
@@ -413,6 +414,7 @@ export const wardsService = {
         data: { bedId: toBed.id, dailyRate: toBed.dailyRate, effectiveAt: transferDate, createdBy: actor.sub },
       });
       await writeAuditLog({ userId: actor.sub, action: "TRANSFER", module: "wards", entityType: "Admission", entityId: admissionId, newValues: transfer, req }, tx);
+      sseService.broadcast({ type: "ward:admission_updated", targetRoles: ["ADMIN", "NURSE", "DOCTOR", "RECEPTIONIST"], payload: { admissionId } });
       return adm;
     });
 
@@ -429,6 +431,7 @@ export const wardsService = {
     referral: string;
     instructions: string;
     confirmUnpaidBalance: boolean;
+    overrideReason?: string;
   }, req?: Request) {
     const dischargeDate = new Date();
     const admission = await prisma.admission.findUnique({
@@ -450,8 +453,16 @@ export const wardsService = {
       select: { id: true, balanceAmount: true, department: true },
     });
     const outstandingBalance = unpaidInvoices.reduce((sum, inv) => sum + Number(inv.balanceAmount), 0);
-    if (outstandingBalance > 0 && !input.confirmUnpaidBalance) {
-      throw new ConflictError("An unpaid balance remains. Confirm discharge with the balance pending.");
+    if (outstandingBalance > 0) {
+      if (actor.role !== "ADMIN") {
+        throw new ForbiddenError("Only an administrator can override discharge when unpaid dues remain.");
+      }
+      if (!input.confirmUnpaidBalance) {
+        throw new ConflictError("An unpaid balance remains. Confirm discharge with the balance pending.");
+      }
+      if (!input.overrideReason || input.overrideReason.trim().length === 0) {
+        throw new BadRequestError("An explicit override reason is mandatory to discharge a patient with unpaid dues.");
+      }
     }
     const completedSurgeries = await prisma.surgery.findMany({
       where: { patientId: admission.patientId, status: "COMPLETED" },
@@ -484,7 +495,22 @@ export const wardsService = {
       });
       const invoice = await tx.invoice.findUnique({ where: { admissionId } });
       if (invoice) await tx.invoice.update({ where: { id: invoice.id }, data: { status: "FINALIZED" } });
-      await writeAuditLog({ userId: actor.sub, action: "DISCHARGE", module: "wards", entityType: "Admission", entityId: admissionId, newValues: adm, req }, tx);
+      await writeAuditLog({
+        userId: actor.sub,
+        action: "DISCHARGE",
+        module: "wards",
+        entityType: "Admission",
+        entityId: admissionId,
+        reason: input.overrideReason ? `OVERRIDE_UNPAID_DUES: ${input.overrideReason.trim()}` : undefined,
+        oldValues: { status: admission.status, outstandingBalance },
+        newValues: {
+          ...adm,
+          outstandingBalance,
+          overrideReason: input.overrideReason?.trim() || null,
+          overriddenBy: outstandingBalance > 0 ? actor.sub : null,
+        },
+        req,
+      }, tx);
       return adm;
     });
 

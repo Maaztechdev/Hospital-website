@@ -15,6 +15,7 @@ import {
   publicAppointmentSchema,
   rejectSchema,
   rescheduleSchema,
+  waiveFeeSchema,
 } from "./appointments.validators";
 
 const router = Router();
@@ -53,13 +54,36 @@ router.post(
 
 router.use(authenticate);
 
-router.get("/doctors", requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR", "LAB_TECHNICIAN", "PHARMACIST", "NURSE"]), asyncHandler(async (_req, res) => {
+router.get("/doctors", requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR", "LAB_TECHNICIAN", "PHARMACIST", "NURSE", "BILLING_MANAGER"]), asyncHandler(async (req, res) => {
+  const isAdmin = (req as any).user?.role === "ADMIN";
   const doctors = await prisma.doctor.findMany({
     where: { isAvailable: true, department: { status: "ACTIVE" } },
     include: { user: { select: { id: true, name: true, profilePictureUrl: true } }, department: { select: { id: true, name: true } } },
     orderBy: { user: { name: "asc" } },
   });
-  sendSuccess(res, 200, { data: doctors });
+
+  if (isAdmin) {
+    sendSuccess(res, 200, { data: doctors });
+    return;
+  }
+
+  // Non-admin roles: expose only name/specialty/id (no phone/email/fee/private fields)
+  const sanitized = doctors.map((d) => ({
+    id: d.id,
+    userId: d.userId,
+    specialization: d.specialization,
+    user: {
+      id: d.user?.id,
+      name: d.user?.name,
+      profilePictureUrl: d.user?.profilePictureUrl,
+    },
+    department: d.department ? {
+      id: d.department.id,
+      name: d.department.name,
+    } : null,
+  }));
+
+  sendSuccess(res, 200, { data: sanitized });
 }));
 
 router.get("/doctors/:doctorId/slots", requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"]), appointmentsController.getAvailableSlots);
@@ -124,6 +148,13 @@ router.post(
   requireRole(["ADMIN", "RECEPTIONIST", "DOCTOR"]),
   validate({ params: idParamSchema }),
   appointmentsController.markNoShow
+);
+
+router.post(
+  "/:id/waive-fee",
+  requireRole(["ADMIN", "RECEPTIONIST", "BILLING_MANAGER"]),
+  validate({ params: idParamSchema, body: waiveFeeSchema }),
+  appointmentsController.waiveFee
 );
 
 export default router;

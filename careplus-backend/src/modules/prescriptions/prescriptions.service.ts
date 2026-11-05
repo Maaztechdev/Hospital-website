@@ -450,7 +450,7 @@ export const prescriptionsService = {
   },
 
   /** Sign — after which the record becomes read-only. No hard delete ever. */
-  async sign(actor: AccessTokenPayload, id: string, req?: Request) {
+  async sign(actor: AccessTokenPayload, id: string, req?: Request, expectedUpdatedAt?: string) {
     const rx = await prisma.prescription.findFirst({ where: { id, deletedAt: null }, include: { items: true } });
     if (!rx) throw new NotFoundError("Prescription not found");
     if (actor.role === "DOCTOR") {
@@ -459,6 +459,13 @@ export const prescriptionsService = {
     const idempotencyKey = req?.get("Idempotency-Key");
     if (idempotencyKey && rx.signIdempotencyKey === idempotencyKey && rx.status === "SIGNED") return rx;
     if (rx.status !== "DRAFT") throw new ConflictError("Only DRAFT prescriptions can be signed");
+
+    if (expectedUpdatedAt) {
+      if (Math.abs(new Date(expectedUpdatedAt).getTime() - new Date(rx.updatedAt).getTime()) > 1000) {
+        throw new ConflictError("This record was changed by another user, reload");
+      }
+    }
+
     const itemValidation = prescriptionItemsSchema.safeParse(rx.items);
     if (!itemValidation.success) {
       const issue = itemValidation.error.issues[0];
@@ -467,10 +474,51 @@ export const prescriptionsService = {
     }
 
     const configuration = await getPadConfig(rx.doctorId);
-
     const configurationSnapshot = configuration ? JSON.parse(JSON.stringify(configuration)) as Prisma.InputJsonValue : undefined;
-    const updated = await prisma.prescription.update({ where: { id }, data: { status: "SIGNED", signedAt: new Date(), signIdempotencyKey: idempotencyKey, configurationSnapshot }, include: { items: true } });
+
+    const changed = await prisma.prescription.updateMany({
+      where: { id, status: "DRAFT", updatedAt: rx.updatedAt },
+      data: { status: "SIGNED", signedAt: new Date(), signIdempotencyKey: idempotencyKey, configurationSnapshot },
+    });
+    if (changed.count === 0) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
+    const updated = await prisma.prescription.findUniqueOrThrow({ where: { id }, include: { items: true } });
     await writeAuditLog({ userId: actor.sub, action: "SIGN", module: "prescriptions", entityType: "Prescription", entityId: id, newValues: { status: "SIGNED" }, req });
+    return updated;
+  },
+
+  async update(actor: AccessTokenPayload, id: string, input: { expectedUpdatedAt?: string; padData?: Record<string, unknown> }, req?: Request) {
+    const rx = await prisma.prescription.findFirst({ where: { id, deletedAt: null } });
+    if (!rx) throw new NotFoundError("Prescription not found");
+    if (actor.role === "DOCTOR") await assertDoctorOwns(actor, rx.doctorId);
+    if (rx.status !== "DRAFT") throw new ConflictError("Only DRAFT prescriptions can be edited");
+
+    if (!input.expectedUpdatedAt) {
+      throw new BadRequestError("expectedUpdatedAt is required");
+    }
+    const expectedTime = new Date(input.expectedUpdatedAt).getTime();
+    const actualTime = new Date(rx.updatedAt).getTime();
+    if (expectedTime !== actualTime) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
+    const changed = await prisma.prescription.updateMany({
+      where: { id, status: "DRAFT", updatedAt: rx.updatedAt },
+      data: {
+        presentingComplaints: (input.padData?.presentingComplaints as string) ?? rx.presentingComplaints,
+        findings: (input.padData?.findings as string) ?? rx.findings,
+        rxText: (input.padData?.rxText as string) ?? rx.rxText,
+        updatedAt: new Date(),
+      },
+    });
+    if (changed.count === 0) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
+    const updated = await prisma.prescription.findUniqueOrThrow({ where: { id }, include: { items: true } });
+    await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "prescriptions", entityType: "Prescription", entityId: id, oldValues: rx, newValues: updated, req });
     return updated;
   },
 

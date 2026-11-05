@@ -1,3 +1,4 @@
+import { sseService } from "@modules/realtime/sse.service";
 import { Prisma } from "@prisma/client";
 import { Request } from "express";
 import jwt from "jsonwebtoken";
@@ -291,9 +292,21 @@ export const pharmacyService = {
 
   async uploadPharmacyLogo(actor: AccessTokenPayload, file: Express.Multer.File | undefined, req?: Request) {
     if (!file) throw new BadRequestError("A logo image is required.");
-    const extensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg" };
+    const extensions: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" };
     if (file.size > 2 * 1024 * 1024 || !extensions[file.mimetype]) {
-      throw new BadRequestError("Pharmacy logo must be a PNG, JPEG, or SVG file no larger than 2 MB.");
+      throw new BadRequestError("Pharmacy logo must be a PNG, JPEG, or WebP file no larger than 2 MB. SVG is disallowed for security.");
+    }
+    // Verify magic bytes
+    let validSignature = false;
+    if (file.mimetype === "image/jpeg" && file.buffer.length >= 3 && file.buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+      validSignature = true;
+    } else if (file.mimetype === "image/png" && file.buffer.length >= 8 && file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      validSignature = true;
+    } else if (file.mimetype === "image/webp" && file.buffer.length >= 12 && file.buffer.subarray(0, 4).toString() === "RIFF" && file.buffer.subarray(8, 12).toString() === "WEBP") {
+      validSignature = true;
+    }
+    if (!validSignature) {
+      throw new BadRequestError("Corrupted or invalid image file signature.");
     }
     const relativePath = path.join("pharmacy-profile", `${randomUUID()}${extensions[file.mimetype]}`);
     const absolutePath = path.join(path.resolve(env.UPLOAD_DIR), relativePath);
@@ -915,26 +928,32 @@ export const pharmacyService = {
           },
         });
         if (!prescription) throw new NotFoundError("Prescription not found");
-        if (prescription.status !== "SIGNED") throw new ConflictError("Only a SIGNED prescription can be dispensed.");
-        if (prescription.items.some((item) => item.quantityDispensed > 0)) {
-          throw new ConflictError("This prescription has already had items dispensed and cannot be dispensed again.");
+        if (prescription.status !== "SIGNED" && prescription.status !== "PARTIALLY_DISPENSED") {
+          throw new ConflictError("Only a SIGNED or PARTIALLY_DISPENSED prescription can be dispensed.");
         }
 
         const catalogItems = prescription.items.filter((item) => item.isCatalogItem && item.medicineId);
         if (catalogItems.length === 0) {
           throw new BadRequestError("This prescription has no catalog medicines available for automatic dispensing.");
         }
+        for (const reqItem of input.items) {
+          if (reqItem.quantity < 0) {
+            throw new BadRequestError("Dispense quantity cannot be negative.");
+          }
+        }
         const requested = new Map(input.items.map((item) => [item.prescriptionItemId, item.quantity]));
+        for (const item of catalogItems) {
+          const totalPrescribed = (item as any).quantity ?? item.durationDays ?? item.durationValue ?? 1;
+          const remaining = Math.max(0, totalPrescribed - item.quantityDispensed);
+          const reqQty = requested.get(item.id) ?? 0;
+          if (reqQty > remaining) {
+            throw new ConflictError(`Requested quantity ${reqQty} for ${item.medicineName} exceeds remaining un-dispensed quantity of ${remaining}.`);
+          }
+        }
         const itemsToDispense = catalogItems.filter((item) => (requested.get(item.id) ?? 0) > 0);
         if (itemsToDispense.length === 0) {
           throw new BadRequestError("At least one medicine must have a quantity greater than zero to dispense.");
         }
-
-        const statusChanged = await tx.prescription.updateMany({
-          where: { id: prescription.id, status: "SIGNED", deletedAt: null },
-          data: { status: "DISPENSED" },
-        });
-        if (statusChanged.count !== 1) throw new ConflictError("This prescription has already been dispensed.");
 
         const saleId = randomUUID();
         const allocated: Array<{
@@ -1035,14 +1054,28 @@ export const pharmacyService = {
             },
           });
         }
+        const refreshedItems = await tx.prescriptionItem.findMany({ where: { prescriptionId: prescription.id } });
+        const allFullyDispensed = refreshedItems
+          .filter((item) => item.isCatalogItem && item.medicineId)
+          .every((item) => {
+            const totalPrescribed = (item as any).quantity ?? item.durationDays ?? item.durationValue ?? 1;
+            return item.quantityDispensed >= totalPrescribed;
+          });
+        const nextStatus = allFullyDispensed ? ("DISPENSED" as const) : ("PARTIALLY_DISPENSED" as const);
+
+        await tx.prescription.update({
+          where: { id: prescription.id },
+          data: { status: nextStatus },
+        });
+
         await writeAuditLog({
           userId: actor.sub,
           action: "DISPENSE",
           module: "pharmacy",
           entityType: "Prescription",
           entityId: prescription.id,
-          oldValues: { status: "SIGNED" },
-          newValues: { status: "DISPENSED", invoiceId: invoice.id, invoiceNumber },
+          oldValues: { status: prescription.status },
+          newValues: { status: nextStatus, invoiceId: invoice.id, invoiceNumber },
           req,
         }, tx);
         await writeAuditLog({
@@ -1054,8 +1087,9 @@ export const pharmacyService = {
           newValues: sale,
           req,
         }, tx);
+        sseService.broadcast({ type: "prescription:dispensed", targetRoles: ["ADMIN", "PHARMACIST", "DOCTOR"], payload: { prescriptionId: prescription.id, status: nextStatus } });
         return {
-          prescription: { id: prescription.id, status: "DISPENSED" as const },
+          prescription: { id: prescription.id, status: nextStatus },
           sale,
         };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

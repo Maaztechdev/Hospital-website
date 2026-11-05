@@ -15,6 +15,8 @@ export const createAppointmentSchema = z.object({
   notes: z.string().max(1000).optional(),
   generateInvoice: z.boolean().optional(),
   feePaid: z.boolean().optional(),
+  feeWaived: z.boolean().optional(),
+  feeWaivedReason: z.string().trim().max(500).optional(),
   paymentMethod: z.enum(["CASH", "CARD", "BANK_TRANSFER", "MOBILE_WALLET", "ONLINE"]).optional(),
 });
 
@@ -52,8 +54,14 @@ export const listAppointmentsQuerySchema = z.object({
   departmentId: z.string().uuid().optional(),
   status: z.string().optional(),
   sort: z.enum(["date", "recentlyCreated"]).optional(),
+  cursorCreatedAt: z.string().optional(),
+  cursorId: z.string().uuid().optional(),
 });
 
 export const idParamSchema = z.object({
   id: z.string().uuid(),
+});
+
+export const waiveFeeSchema = z.object({
+  reason: z.string().trim().min(3, "A valid waiver reason is required"),
 });

@@ -1,7 +1,7 @@
 import { AuditAction, Prisma, UltrasoundOrderStatus } from "@prisma/client";
 import { Request } from "express";
 import { prisma } from "@config/prisma";
-import { ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { getActorDoctorId } from "@common/utils/recordAuthorization";
@@ -637,7 +637,7 @@ export const ultrasoundService = {
       completedAt: new Date(),
     }, req);
   },
-  async review(actor: AccessTokenPayload, id: string, input: { findings?: string; impression?: string; structuredData?: Record<string, unknown>; amendmentReason?: string }, req?: Request) {
+  async review(actor: AccessTokenPayload, id: string, input: { findings?: string; impression?: string; structuredData?: Record<string, unknown>; amendmentReason?: string; expectedUpdatedAt?: string }, req?: Request) {
     requireRole(actor, reviewerRoles);
     const order = await findOrder(id);
     if (order.status !== "IN_PROGRESS" && order.status !== "REPORTED" && order.status !== "VERIFIED") {
@@ -645,10 +645,20 @@ export const ultrasoundService = {
     }
     assertAmendmentReason(order.status, input.amendmentReason);
 
+    if (!input.expectedUpdatedAt) {
+      throw new BadRequestError("expectedUpdatedAt is required");
+    }
+    const expectedTime = new Date(input.expectedUpdatedAt).getTime();
+    const actualTime = new Date(order.updatedAt).getTime();
+    if (expectedTime !== actualTime) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
     const data: Prisma.UltrasoundOrderUncheckedUpdateManyInput = {
       ...(input.findings !== undefined ? { findings: input.findings } : {}),
       ...(input.impression !== undefined ? { impression: input.impression } : {}),
       ...(input.structuredData !== undefined ? { structuredData: input.structuredData as Prisma.InputJsonValue } : {}),
+      updatedAt: new Date(),
     };
     const previousValues = {
       findings: order.findings,
@@ -662,7 +672,7 @@ export const ultrasoundService = {
     };
     const updated = await prisma.$transaction(async (tx) => {
       const changed = await tx.ultrasoundOrder.updateMany({ where: { id, status: order.status, updatedAt: order.updatedAt }, data });
-      if (changed.count !== 1) throw new ConflictError("Ultrasound report status changed; refresh and try again");
+      if (changed.count !== 1) throw new ConflictError("This record was changed by another user, reload");
       if (order.status === "VERIFIED") {
         await tx.ultrasoundReportAmendment.create({
           data: {

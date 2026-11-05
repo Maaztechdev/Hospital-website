@@ -1,7 +1,7 @@
 import { Prisma, Consultation } from "@prisma/client";
 import { Request } from "express";
 import { prisma } from "@config/prisma";
-import { ForbiddenError, NotFoundError, ConflictError, ValidationError } from "@common/errors/AppError";
+import { BadRequestError, ForbiddenError, NotFoundError, ConflictError, ValidationError } from "@common/errors/AppError";
 import { writeAuditLog } from "@common/utils/auditLog";
 import { AccessTokenPayload } from "@common/middleware/authenticate";
 import { PageParams } from "@common/utils/pagination";
@@ -95,6 +95,15 @@ export const consultationsService = {
         throw new NotFoundError("No scheduled appointment found for this patient with the doctor");
       }
 
+      const unpaidInvoice = await tx.invoice.findFirst({
+        where: { appointmentId: appointment.id, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+      });
+      if (unpaidInvoice && Number(unpaidInvoice.balanceAmount) > 0) {
+        throw new BadRequestError(
+          `Cannot start consultation: Consultation fee of PKR ${unpaidInvoice.balanceAmount} is unpaid. Payment must be collected or waived at reception.`
+        );
+      }
+
       if (appointment.consultation) {
         const consultation = await tx.consultation.update({
           where: { id: appointment.consultation.id },
@@ -177,6 +186,15 @@ export const consultationsService = {
     if (!appointment) throw new NotFoundError("Appointment not found");
     await assertDoctorOwns(actor, appointment.doctorId);
 
+    const unpaidInvoice = await prisma.invoice.findFirst({
+      where: { appointmentId: input.appointmentId, status: { not: "VOID" }, balanceAmount: { gt: 0 } },
+    });
+    if (unpaidInvoice && Number(unpaidInvoice.balanceAmount) > 0) {
+      throw new BadRequestError(
+        `Cannot start consultation: Consultation fee of PKR ${unpaidInvoice.balanceAmount} is unpaid. Payment must be collected or waived at reception.`
+      );
+    }
+
     const existing = await prisma.consultation.findUnique({ where: { appointmentId: input.appointmentId } });
     if (existing) {
       if (existing.prescriptionStatus === "DRAFT") {
@@ -231,6 +249,7 @@ export const consultationsService = {
     followUpDate?: string;
     followUpInstructions?: string;
     referral?: string;
+    expectedUpdatedAt?: string;
   }, req?: Request) {
     const existing = await prisma.consultation.findUnique({ where: { id }, include: { doctor: true, patient: { select: { age: true, dateOfBirth: true } } } });
     if (!existing) throw new NotFoundError("Consultation not found");
@@ -242,7 +261,16 @@ export const consultationsService = {
       throw new ForbiddenError("Only the assigned doctor or an admin may edit this consultation");
     }
 
-    const data: Prisma.ConsultationUpdateInput = {
+    if (!input.expectedUpdatedAt) {
+      throw new BadRequestError("expectedUpdatedAt is required");
+    }
+    const expectedTime = new Date(input.expectedUpdatedAt).getTime();
+    const actualTime = new Date(existing.updatedAt).getTime();
+    if (expectedTime !== actualTime) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
+    const data: Prisma.ConsultationUncheckedUpdateManyInput = {
       chiefComplaint: input.chiefComplaint,
       diagnosis: input.diagnosis,
       diagnosisCode: input.diagnosisCode,
@@ -251,10 +279,19 @@ export const consultationsService = {
       followUpDate: input.followUpDate ? new Date(input.followUpDate) : undefined,
       followUpInstructions: input.followUpInstructions,
       referral: input.referral,
+      updatedAt: new Date(),
       ...vitalsColumns(input.vitals, existing.patient.age, existing.patient.dateOfBirth),
     };
 
-    const updated = await prisma.consultation.update({ where: { id }, data });
+    const updateCount = await prisma.consultation.updateMany({
+      where: { id, updatedAt: existing.updatedAt },
+      data,
+    });
+    if (updateCount.count === 0) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+
+    const updated = await prisma.consultation.findUniqueOrThrow({ where: { id } });
     await writeAuditLog({ userId: actor.sub, action: "UPDATE", module: "consultations", entityType: "Consultation", entityId: id, oldValues: existing, newValues: updated, req });
     return updated;
   },
@@ -273,10 +310,14 @@ export const consultationsService = {
       throw new ValidationError(`Confirm critical vital values before signing: ${names.join(", ")}.`);
     }
 
-    const updated = await prisma.consultation.update({
-      where: { id },
+    const updateCount = await prisma.consultation.updateMany({
+      where: { id, prescriptionStatus: "DRAFT", updatedAt: existing.updatedAt },
       data: { prescriptionStatus: "SIGNED", signedAt: new Date(), isCritical: critical },
     });
+    if (updateCount.count === 0) {
+      throw new ConflictError("This record was changed by another user, reload");
+    }
+    const updated = await prisma.consultation.findUniqueOrThrow({ where: { id } });
 
     await writeAuditLog({ userId: actor.sub, action: "SIGN", module: "consultations", entityType: "Consultation", entityId: id, newValues: { prescriptionStatus: "SIGNED" }, req });
     return updated;
