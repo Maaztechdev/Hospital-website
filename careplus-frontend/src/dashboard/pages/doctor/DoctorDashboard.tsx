@@ -37,20 +37,23 @@ export default function DoctorDashboard() {
     }
   }, [currentUser?.role])
 
+  const today = params.get("date") ?? getHospitalDateKey()
+
   useEffect(() => {
-    void refreshAppointments()
-    const interval = window.setInterval(() => { void refreshAppointments() }, 4000)
+    void refreshAppointments("date", { date: today })
+    const interval = window.setInterval(() => { void refreshAppointments("date", { date: today }) }, 30000)
     const handleInvalidation = () => {
-      void refreshAppointments()
+      void refreshAppointments("date", { date: today })
       void loadAdmittedPatients()
     }
     window.addEventListener("careplus:data-invalidated", handleInvalidation)
+    window.addEventListener("focus", handleInvalidation)
     return () => {
       window.clearInterval(interval)
       window.removeEventListener("careplus:data-invalidated", handleInvalidation)
+      window.removeEventListener("focus", handleInvalidation)
     }
-  }, [refreshAppointments, loadAdmittedPatients])
-
+  }, [refreshAppointments, loadAdmittedPatients, today])
   useEffect(() => { void loadAdmittedPatients() }, [loadAdmittedPatients])
 
   async function handleCallNext() {
@@ -61,14 +64,13 @@ export default function DoctorDashboard() {
       }
       const nextAppt = await api.callNext(ownDoctor.id)
       dispatch({ type: "UPDATE_APPOINTMENT_STATUS", id: nextAppt.id, status: "Waiting" })
-      void refreshAppointments()
+      void refreshAppointments("date", { date: today })
       navigate(`/dashboard/doctor/consultation/${nextAppt.id}?mr=${nextAppt.patient?.mrNumber ?? ""}`)
     } catch (error) {
       toast({ title: "No patients waiting", description: (error as ApiError).message ?? "Unable to call next patient.", variant: "info" })
     }
   }
 
-  const today = params.get("date") ?? getHospitalDateKey()
   const todays = appointments.filter((a) => (a.date ? a.date.slice(0, 10) : "") === today)
   const waiting = todays.filter((a) => a.status === "Waiting")
   const completed = todays.filter((a) => a.status === "Done")
@@ -135,6 +137,7 @@ export default function DoctorDashboard() {
         <CardContent className="px-4 pb-4 sm:px-6">
           <DataTable
             rows={todays}
+            pageSize={50}
             getRowKey={(a) => a.id}
             emptyIcon={Stethoscope}
             emptyTitle="No patients today"

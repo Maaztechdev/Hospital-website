@@ -405,6 +405,7 @@ export default function UltrasoundDashboard() {
         findings: completeForm.findings.trim(),
         ...(completeForm.impression.trim() ? { impression: completeForm.impression.trim() } : {}),
         ...(selected.status === "VERIFIED" ? { amendmentReason: amendmentReason.trim() } : {}),
+        expectedUpdatedAt: selected.updatedAt,
       })
       setSelected(updated)
       setReviewEditing(false)

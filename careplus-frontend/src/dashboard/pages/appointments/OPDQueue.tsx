@@ -26,8 +26,15 @@ export default function OPDQueue() {
 
   React.useEffect(() => {
     void loadQueue()
-    const t = setInterval(() => { void loadQueue(); forceTick((n) => n + 1) }, 4000)
-    return () => clearInterval(t)
+    const t = setInterval(() => { void loadQueue(); forceTick((n) => n + 1) }, 30000)
+    const handleInvalidation = () => { void loadQueue() }
+    window.addEventListener("careplus:data-invalidated", handleInvalidation)
+    window.addEventListener("focus", handleInvalidation)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener("careplus:data-invalidated", handleInvalidation)
+      window.removeEventListener("focus", handleInvalidation)
+    }
   }, [loadQueue])
 
   const queue = queueAppointments

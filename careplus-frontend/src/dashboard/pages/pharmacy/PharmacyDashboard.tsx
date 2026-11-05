@@ -932,14 +932,15 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
   const loadPharmacy = React.useCallback(async () => {
     setLoading(true); setError(null)
     try {
-      const [medicineResponse, movementResponse, signedPrescriptionResponse, dispensedPrescriptionResponse, categoryResponse] = await Promise.all([
+      const [medicineResponse, movementResponse, signedPrescriptionResponse, partialPrescriptionResponse, dispensedPrescriptionResponse, categoryResponse] = await Promise.all([
         api.listMedicines(search, categoryFilter === "all" ? "" : categoryFilter),
         api.listStockMovements(),
         api.listPrescriptions("SIGNED"),
+        api.listPrescriptions("PARTIALLY_DISPENSED" as never),
         api.listPrescriptions("DISPENSED"),
         api.listPharmacyCategories(),
       ])
-      setMedicines(medicineResponse.map(toMedicine)); setStockMovements(movementResponse.map(toMovement)); setPrescriptions([...signedPrescriptionResponse, ...dispensedPrescriptionResponse]); setCategories(categoryResponse)
+      setMedicines(medicineResponse.map(toMedicine)); setStockMovements(movementResponse.map(toMovement)); setPrescriptions([...signedPrescriptionResponse, ...partialPrescriptionResponse, ...dispensedPrescriptionResponse]); setCategories(categoryResponse)
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load pharmacy data") }
     finally { setLoading(false) }
   }, [categoryFilter, search])
@@ -987,7 +988,7 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
     return prescriptions.filter((prescription) => {
       const matchesStatus =
         prescriptionStatusFilter === "all"
-          ? (prescription.status === "SIGNED" || prescription.status === "DISPENSED")
+          ? (prescription.status === "SIGNED" || prescription.status === "PARTIALLY_DISPENSED" || prescription.status === "DISPENSED")
           : prescription.status === prescriptionStatusFilter
       if (!matchesStatus) return false
       const q = prescriptionSearch.trim().toLowerCase()
@@ -1147,6 +1148,7 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
                 options={[
                   { value: "all", label: "All Active (Signed / Dispensed)" },
                   { value: "SIGNED", label: "Signed / Pending Dispense" },
+                  { value: "PARTIALLY_DISPENSED", label: "Partially Dispensed" },
                   { value: "DISPENSED", label: "Dispensed" },
                 ]}
               />
@@ -1176,7 +1178,7 @@ export default function PharmacyDashboard({ initialSaleOpen = false }: { initial
               { key: "doctor", header: "Doctor", render: (prescription) => prescription.doctor?.user.name ?? "—", hideOnMobile: true },
               { key: "items", header: "Medicines", hideOnMobile: true, render: (prescription) => <span className="flex flex-col gap-1">{prescription.items.map((item) => <span key={item.id} className="flex flex-wrap items-center gap-1"><span className="font-medium">{item.medicineName}</span><span className="text-xs text-[var(--cp-ink-soft)]">{item.doseAmount != null ? `${item.doseAmount} ${item.doseUnit ?? ""}` : item.dosage} · {item.frequencyCode ?? item.frequency} · {item.durationValue ?? item.durationDays} {item.durationUnit ?? "days"}</span>{item.requiresPharmacistReview && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">Pharmacist review</span>}</span>)}</span> },
               { key: "status", header: "Status", render: (prescription) => <StatusBadge status={prescription.status} tone={prescription.status === "DISPENSED" ? "success" : "warning"} /> },
-              { key: "actions", header: "Actions", render: (prescription) => <div className="flex gap-2"><Button size="sm" disabled={prescription.status !== "SIGNED"} onClick={() => setPrescriptionToDispense(prescription)}>Dispense</Button><Button variant="outline" size="sm" onClick={async () => { setPrescriptionToPrint(await api.printPrescription(prescription.id)) }}><Printer className="h-4 w-4" /> Print</Button></div> },
+              { key: "actions", header: "Actions", render: (prescription) => <div className="flex gap-2"><Button size="sm" disabled={prescription.status !== "SIGNED" && prescription.status !== "PARTIALLY_DISPENSED"} onClick={() => setPrescriptionToDispense(prescription)}>Dispense</Button><Button variant="outline" size="sm" onClick={async () => { setPrescriptionToPrint(await api.printPrescription(prescription.id)) }}><Printer className="h-4 w-4" /> Print</Button></div> },
             ]}
           />
           {prescriptionToPrint && <PrescriptionPrintDocument prescription={prescriptionToPrint} layout={printLayout} />}

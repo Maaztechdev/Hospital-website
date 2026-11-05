@@ -1,3 +1,4 @@
+import { initRealtime } from "@/lib/realtime"
 import * as React from "react"
 import type {
   Role, Patient, Appointment, AppointmentStatus, LabOrder, LabOrderStatus, Doctor,
@@ -5,7 +6,7 @@ import type {
   Bed, BedStatus, Admission, TransferRecord, Surgery, OTStatus, AuditLogEntry, AuditActionType,
 } from "@/dashboard/types"
 import { generateId } from "@/dashboard/lib/format"
-import { api, getAccessToken, getSessionVersion, subscribeToSession, toAppointment, toBed, toDoctor, toAdmission, toInvoice, toLabOrder, toPatient, toSurgery, type ApiMedicine, type ApiStockMovement } from "@/lib/api"
+import { api, getAccessToken, getSessionVersion, subscribeToSession, keepSessionSignedIn, toAppointment, toBed, toDoctor, toAdmission, toInvoice, toLabOrder, toPatient, toSurgery, type ApiMedicine, type ApiStockMovement, type ApiListAppointmentsParams } from "@/lib/api"
 import { DashboardContext } from "./dashboard-context"
 import { can, setStoredPermissions } from "@/dashboard/permissions"
 
@@ -501,14 +502,14 @@ export interface DashboardContextValue extends DashboardState {
   hydratedUserId: string | null
   dataError: string | null
   clearDataError: () => void
-  refreshAppointments: (sort?: "date" | "recentlyCreated") => Promise<void>
+  refreshAppointments: (sort?: "date" | "recentlyCreated", extraParams?: ApiListAppointmentsParams) => Promise<void>
   refreshWardState: () => Promise<void>
   refreshDashboardData: (options?: { silent?: boolean }) => Promise<void>
 }
 
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = React.useReducer(reducer, initialState)
-  const [authReady, setAuthReady] = React.useState(!getAccessToken())
+  const [authReady, setAuthReady] = React.useState(false)
   const [dataLoading, setDataLoading] = React.useState(Boolean(getAccessToken()))
   const [hydratedUserId, setHydratedUserId] = React.useState<string | null>(null)
   const [dataError, setDataError] = React.useState<string | null>(null)
@@ -517,13 +518,17 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const loadedUserId = React.useRef<string | null>(null)
   const loadingToken = React.useRef<string | null>(null)
   const loadVersion = React.useRef(0)
+  const silentRefreshAttempted = React.useRef(false)
 
-  const refreshAppointments = React.useCallback(async (sort: "date" | "recentlyCreated" = "date") => {
-    const response = await api.listAppointments({ sort })
+  const refreshAppointments = React.useCallback(async (sort: "date" | "recentlyCreated" = "date", extraParams: ApiListAppointmentsParams = {}) => {
+    const response = await api.listAppointments({ sort, limit: 100, ...extraParams })
     dispatch({ type: "SET_APPOINTMENTS", appointments: response.map(toAppointment) })
   }, [])
 
-  React.useEffect(() => subscribeToSession(() => setAuthTick((tick) => tick + 1)), [])
+  React.useEffect(() => {
+    initRealtime()
+    return subscribeToSession(() => setAuthTick((tick) => tick + 1))
+  }, [])
 
   const refreshWardState = React.useCallback(async () => {
     const [bedResponse, admissionResponse] = await Promise.all([api.listBedAvailability(), api.listAdmissions()])
@@ -562,7 +567,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const results = await Promise.allSettled([
         can(role, "patients", "view") ? api.listPatients() : Promise.resolve([]),
         api.listDoctors(),
-        canViewAppointments ? api.listAppointments() : Promise.resolve([]),
+        canViewAppointments ? api.listAppointments({ limit: 100 }) : Promise.resolve([]),
         canViewLab ? api.listLabOrders() : Promise.resolve([]),
         canViewPharmacy ? api.listMedicines() : Promise.resolve([]),
         canViewStockMovements ? api.listStockMovements() : Promise.resolve([]),
@@ -642,8 +647,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [state.currentUser])
 
   React.useEffect(() => {
-    const accessToken = getAccessToken()
-    if (!accessToken) {
+    let active = true
+    const isLoginPage = typeof window !== 'undefined' && window.location.pathname.includes('/login')
+    if (isLoginPage) {
       loadedUserId.current = null
       loadingToken.current = null
       loadVersion.current += 1
@@ -652,6 +658,32 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       setAuthReady(true)
       return
     }
+    const accessToken = getAccessToken()
+    if (!accessToken) {
+      if (!silentRefreshAttempted.current) {
+        silentRefreshAttempted.current = true
+        void keepSessionSignedIn().then((refreshed) => {
+          if (!active) return
+          if (!refreshed) {
+            loadedUserId.current = null
+            loadingToken.current = null
+            loadVersion.current += 1
+            setDataLoading(false)
+            setHydratedUserId(null)
+            setAuthReady(true)
+          }
+        })
+      } else {
+        loadedUserId.current = null
+        loadingToken.current = null
+        loadVersion.current += 1
+        setDataLoading(false)
+        setHydratedUserId(null)
+        setAuthReady(true)
+      }
+      return () => { active = false }
+    }
+    silentRefreshAttempted.current = false
     if (state.currentUser?.id && loadedUserId.current === state.currentUser.id) return
     void refreshDashboardData()
   }, [state.currentUser?.id, authTick, refreshDashboardData])
@@ -673,14 +705,23 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshDashboardData])
 
-  // Background polling (every 4s) to keep active panels in sync across users/monitors
+  // Background fallback polling (every 30s + on tab focus) to complement real-time SSE
   React.useEffect(() => {
     const interval = window.setInterval(() => {
       if (typeof document !== "undefined" && getAccessToken()) {
         void refreshDashboardData({ silent: true })
       }
-    }, 4000)
-    return () => window.clearInterval(interval)
+    }, 30000)
+    const handleFocus = () => {
+      if (typeof document !== "undefined" && getAccessToken()) {
+        void refreshDashboardData({ silent: true })
+      }
+    }
+    window.addEventListener("focus", handleFocus)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("focus", handleFocus)
+    }
   }, [refreshDashboardData])
 
   const value = React.useMemo(

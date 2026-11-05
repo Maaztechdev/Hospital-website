@@ -372,12 +372,13 @@ export default function LabOrderDetail() {
     }
     setSavingResult(true)
     try {
+      const expectedUpdatedAt = latestResult ? (latestResult.amendedAt || latestResult.createdAt) : undefined
       let payload: ApiLabResultInput = parameters.length
         ? { parameters: parameterDrafts.map(({ parameterId, value, overriddenInterpretation, overrideReason }) => ({
           parameterId, value,
           ...(overriddenInterpretation ? { overriddenInterpretation, overrideReason: overrideReason.trim() } : {}),
-        })), technicianNotes: notes, reportRemarks }
-        : { resultValue, unit, referenceRange: range, interpretation: interpretation.toUpperCase() as "NORMAL" | "HIGH" | "LOW" | "CRITICAL", technicianNotes: notes, reportRemarks }
+        })), technicianNotes: notes, reportRemarks, expectedUpdatedAt }
+        : { resultValue, unit, referenceRange: range, interpretation: interpretation.toUpperCase() as "NORMAL" | "HIGH" | "LOW" | "CRITICAL", technicianNotes: notes, reportRemarks, expectedUpdatedAt }
       if (order!.status === "Verified") await api.amendLabResult(order!.id, { ...payload, reason: amendReason.trim() })
       else {
         try {
@@ -395,7 +396,12 @@ export default function LabOrderDetail() {
       setAmendReason("")
       toast({ title: order!.status === "Verified" ? "Report amended" : "Result version saved", description: "Previous saved result versions remain in the order history.", variant: "success" })
     } catch (cause) {
-      toast({ title: "Unable to save result", description: describeApiError(cause), variant: "error" })
+      const err = cause as { status?: number; message?: string }
+      if (err?.status === 409 || err?.message?.toLowerCase().includes("changed by another user")) {
+        toast({ title: "Conflict Detected", description: "this record was changed by another user, reload", variant: "error" })
+      } else {
+        toast({ title: "Unable to save result", description: describeApiError(cause), variant: "error" })
+      }
     } finally {
       setSavingResult(false)
     }
@@ -432,11 +438,16 @@ export default function LabOrderDetail() {
 
     setSavingResult(true)
     try {
-      await api.verifyLabOrder(order!.id)
+      await api.verifyLabOrder(order!.id, latestResult ? (latestResult.amendedAt || latestResult.createdAt) : undefined)
       await refreshOrder()
       toast({ title: "Result verified", description: "Report is now finalized and locked.", variant: "success" })
     } catch (cause) {
-      toast({ title: "Unable to verify result", description: describeApiError(cause), variant: "error" })
+      const err = cause as { status?: number; message?: string }
+      if (err?.status === 409 || err?.message?.toLowerCase().includes("changed by another user")) {
+        toast({ title: "Conflict Detected", description: "this record was changed by another user, reload", variant: "error" })
+      } else {
+        toast({ title: "Unable to verify result", description: describeApiError(cause), variant: "error" })
+      }
     } finally {
       setSavingResult(false)
     }

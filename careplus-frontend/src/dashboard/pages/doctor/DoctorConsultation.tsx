@@ -10,11 +10,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { useDashboard } from "@/dashboard/store/DashboardContext"
 import { formatBloodGroup, generateId, formatDate, getHospitalDateKey } from "@/dashboard/lib/format"
-import type { Consultation, Patient, PrescriptionItem, VitalSigns } from "@/dashboard/types"
+import type { Appointment, Consultation, Patient, PrescriptionItem, VitalSigns } from "@/dashboard/types"
 import { useToast } from "@/hooks/use-toast"
 import { NotPermitted } from "@/dashboard/components/Layout"
 import { cn } from "@/lib/utils"
-import { api, apiAssetUrl, getAccessToken, toPatient, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPatientClinicalSummary, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
+import { api, apiAssetUrl, getAccessToken, toPatient, toAppointment, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPatientClinicalSummary, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
 import { useHospitalProfile } from "@/lib/hospitalProfile"
 import QRCode from "qrcode"
 import { getTemperatureRange, getCriticalVitals, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "../../../../../careplus-backend/src/common/validation/vitals"
@@ -73,15 +73,82 @@ export default function DoctorConsultation() {
 
   const mrNumber = params.get("mr") ?? ""
   const [activeAppointmentId, setActiveAppointmentId] = React.useState(routeAppointmentId === "new" ? null : routeAppointmentId ?? null)
-  const appointment = appointments.find((a) => a.id === activeAppointmentId)
-  const patient = patients.find((p) => p.mrNumber === mrNumber) ?? patients.find((p) => p.mrNumber === appointment?.mrNumber)
+  const [retryKey, setRetryKey] = React.useState(0)
+  const [fetchedPatient, setFetchedPatient] = React.useState<Patient | null>(null)
+  const [fetchedAppointment, setFetchedAppointment] = React.useState<Appointment | null>(null)
+
+  const appointment = appointments.find((a) => a.id === activeAppointmentId) ?? fetchedAppointment
+  const patient = patients.find((p) => p.mrNumber === mrNumber) ?? patients.find((p) => p.mrNumber === appointment?.mrNumber) ?? fetchedPatient
+  const [patientLoading, setPatientLoading] = React.useState(Boolean(activeAppointmentId || mrNumber) && !patient)
+
+  React.useEffect(() => {
+    if (patient) {
+      setPatientLoading(false)
+      return
+    }
+    let active = true
+    setPatientLoading(true)
+
+    const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
+    const resolvePatient = (idOrMr: string) => {
+      if (isUuid(idOrMr)) {
+        return api.getPatient(idOrMr)
+      }
+      return api.listPatients(idOrMr).then((list) => {
+        const found = list.find((p) => p.mrNumber.toLowerCase() === idOrMr.toLowerCase()) ?? list[0]
+        if (!found) throw new Error("Patient not found")
+        return found
+      })
+    }
+
+    const fetchPromises: Promise<unknown>[] = []
+
+    const targetMr = mrNumber || appointment?.mrNumber
+    if (targetMr) {
+      fetchPromises.push(
+        resolvePatient(targetMr)
+          .then((p) => {
+            if (!active) return
+            setFetchedPatient(toPatient(p))
+            setPatientLoading(false)
+          })
+          .catch(() => {})
+      )
+    }
+
+    if (activeAppointmentId) {
+      fetchPromises.push(
+        api.getAppointment(activeAppointmentId)
+          .then((appt) => {
+            if (!active) return
+            setFetchedAppointment(toAppointment(appt))
+            const pId = (appt as { patientId?: string }).patientId || appt.patient?.mrNumber
+            if (pId) {
+              return resolvePatient(pId).then((p) => {
+                if (active) {
+                  setFetchedPatient(toPatient(p))
+                  setPatientLoading(false)
+                }
+              })
+            }
+          })
+          .catch(() => {})
+      )
+    }
+
+    Promise.all(fetchPromises).finally(() => {
+      if (active) setPatientLoading(false)
+    })
+
+    return () => { active = false }
+  }, [activeAppointmentId, mrNumber, patient, appointment?.mrNumber, retryKey])
   const existing = consultations.find((c) => c.appointmentId === activeAppointmentId)
   const [remoteConsultation, setRemoteConsultation] = React.useState<ApiConsultation | null>(null)
   const [remotePrescription, setRemotePrescription] = React.useState<ApiPrescription | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [formLoaded, setFormLoaded] = React.useState(false)
   const [requestError, setRequestError] = React.useState<string | null>(null)
-  const [retryKey, setRetryKey] = React.useState(0)
+  const [concurrencyError, setConcurrencyError] = React.useState<string | null>(null)
   const prescriptionLoadId = React.useRef<string | null>(null)
 
   const [vitals, setVitals] = React.useState<VitalSigns>(existing?.vitals ?? EMPTY_VITALS)
@@ -336,13 +403,21 @@ export default function DoctorConsultation() {
       setDraftSavedAt(new Date())
       if (!automatic) toast({ title: "Draft saved", variant: "success" })
     } catch (error) {
-      if (!automatic) toast({ title: "Draft save failed", description: (error as ApiError).message, variant: "error" })
-      else console.error("Consultation autosave failed", error)
+      const apiError = error as ApiError
+      if (apiError.status === 409 || apiError.message?.toLowerCase().includes("changed by another user")) {
+        const msg = "this record was changed by another user, reload"
+        setConcurrencyError(msg)
+        toast({ title: "Conflict Detected", description: msg, variant: "error" })
+      } else if (!automatic) {
+        toast({ title: "Draft save failed", description: apiError.message, variant: "error" })
+      } else {
+        console.error("Consultation autosave failed", error)
+      }
     }
   }
   saveDraftRef.current = saveDraft
 
-  if (!requestError && (loading || (!formLoaded && Boolean(activeAppointmentId)) || (dataLoading && !patient))) {
+  if (!requestError && (loading || patientLoading || (!formLoaded && Boolean(activeAppointmentId)) || (dataLoading && !patient))) {
     return <div role="status" aria-label="Loading consultation" className="flex flex-col gap-4">
       <div className="h-8 w-64 animate-pulse rounded bg-[var(--cp-border)]" />
       <Card><CardContent className="grid gap-4 p-5 sm:grid-cols-3">
@@ -499,6 +574,7 @@ export default function DoctorConsultation() {
       followUpDate: followUp || undefined,
       followUpInstructions: followUpInstructions || undefined,
       referral: referral || undefined,
+      expectedUpdatedAt: remoteConsultation?.updatedAt || undefined,
     }
   }
 
@@ -554,13 +630,22 @@ export default function DoctorConsultation() {
         items: prescriptions.map((item) => ({ medicineId: item.medicineId, isCatalogItem: Boolean(item.medicineId), medicineName: item.medicine.trim(), doseAmount: Number(item.doseAmount), doseUnit: item.doseUnit!, route: item.route, frequencyCode: item.frequencyCode!, durationValue: Number(item.durationValue), durationUnit: item.durationUnit!, instructions: item.instructions?.trim() || undefined })),
         allergyOverrides: confirmedOverrides,
       })
-      const signedPrescription = prescription.status === "DRAFT" ? await api.signPrescription(prescription.id) : prescription
+      const signedPrescription = prescription.status === "DRAFT" ? await api.signPrescription(prescription.id, prescription.updatedAt) : prescription
       setRemotePrescription(signedPrescription)
       const saved = consultation.prescriptionStatus === "DRAFT" ? await api.signConsultation(consultation.id) : consultation
       setRemoteConsultation(saved)
       setStatus("Signed")
       toast({ title: "Prescription signed", description: "The signed prescription is now available to Pharmacy.", variant: "success" })
-    } catch (error) { toast({ title: "Sign failed", description: (error as ApiError).message, variant: "error" }) }
+    } catch (error) {
+      const apiError = error as ApiError
+      if (apiError.status === 409 || apiError.message?.toLowerCase().includes("changed by another user")) {
+        const msg = "this record was changed by another user, reload"
+        setConcurrencyError(msg)
+        toast({ title: "Conflict Detected", description: msg, variant: "error" })
+      } else {
+        toast({ title: "Sign failed", description: apiError.message, variant: "error" })
+      }
+    }
   }
 
   async function completeConsultation() {
@@ -781,6 +866,17 @@ export default function DoctorConsultation() {
           </div>
         }
       />
+      {concurrencyError && (
+        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="font-semibold">{concurrencyError}</p>
+            <p className="text-xs text-red-700 mt-1">Your typed text has not been lost. You can copy your notes or reload to see the latest version.</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()} className="border-red-300 bg-white hover:bg-red-100 text-red-900 font-medium">
+            Reload
+          </Button>
+        </div>
+      )}
       {currentUser?.role === "doctor" && !doctorProfile?.pmdcRegistrationNo && !doctorProfile?.registrationNumber && (
         <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Add your registration number in Settings to include it on prescriptions.

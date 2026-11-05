@@ -1,3 +1,8 @@
+
+if (typeof localStorage !== "undefined") {
+  localStorage.removeItem("careplus.accessToken")
+  localStorage.removeItem("careplus.refreshToken")
+}
 import type { Patient, Gender, BloodGroup, Appointment, Doctor, LabOrder, LabInterpretation, Priority, Invoice, Bed, Admission, WardType, AdmissionType, Surgery, OTStatus, PrescriptionItem, AppointmentStatus } from "@/dashboard/types"
 import { formatBloodGroup, getHospitalDateKeyForTimestamp, normalizePakistaniPhone } from "@/dashboard/lib/format"
 
@@ -37,6 +42,7 @@ interface TokenResponse {
 
 const ACCESS_TOKEN_KEY = "careplus.accessToken"
 const REFRESH_TOKEN_KEY = "careplus.refreshToken"
+let inMemoryAccessToken: string | null = null
 let refreshRequest: Promise<string | null> | null = null
 let sessionVersion = 0
 const sessionListeners = new Set<() => void>()
@@ -52,7 +58,16 @@ function notifySessionListeners() {
 }
 
 export function getAccessToken() {
-  return sessionStorage.getItem(ACCESS_TOKEN_KEY) || localStorage.getItem(ACCESS_TOKEN_KEY)
+  if (typeof sessionStorage !== "undefined") {
+    const fromSession = sessionStorage.getItem(ACCESS_TOKEN_KEY)
+    if (fromSession) {
+      inMemoryAccessToken = fromSession
+      return fromSession
+    }
+    inMemoryAccessToken = null
+    return null
+  }
+  return inMemoryAccessToken
 }
 
 export function getAccessTokenExpiration(): number | null {
@@ -74,34 +89,49 @@ export function getSessionVersion() {
 }
 
 function getRefreshToken() {
-  return sessionStorage.getItem(REFRESH_TOKEN_KEY) || localStorage.getItem(REFRESH_TOKEN_KEY)
+  return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(REFRESH_TOKEN_KEY) : null
 }
 
 export function setSession(tokens: TokenResponse) {
   sessionVersion += 1
   refreshRequest = null
-  sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
-  sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
-  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
-  localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  inMemoryAccessToken = tokens.accessToken
+  if (typeof sessionStorage !== "undefined") {
+    sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
+    if (tokens.refreshToken) sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  }
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(ACCESS_TOKEN_KEY)
+    localStorage.removeItem(REFRESH_TOKEN_KEY)
+  }
   notifySessionListeners()
 }
 
 export function clearSession() {
   sessionVersion += 1
   refreshRequest = null
-  sessionStorage.removeItem(ACCESS_TOKEN_KEY)
-  sessionStorage.removeItem(REFRESH_TOKEN_KEY)
-  localStorage.removeItem(ACCESS_TOKEN_KEY)
-  localStorage.removeItem(REFRESH_TOKEN_KEY)
+  inMemoryAccessToken = null
+  if (typeof sessionStorage !== "undefined") {
+    sessionStorage.removeItem(ACCESS_TOKEN_KEY)
+    sessionStorage.removeItem(REFRESH_TOKEN_KEY)
+  }
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(ACCESS_TOKEN_KEY)
+    localStorage.removeItem(REFRESH_TOKEN_KEY)
+  }
   notifySessionListeners()
 }
 
 function storeRefreshedSession(tokens: TokenResponse) {
-  sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
-  sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
-  localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
-  localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  inMemoryAccessToken = tokens.accessToken
+  if (typeof sessionStorage !== "undefined") {
+    sessionStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken)
+    if (tokens.refreshToken) sessionStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken)
+  }
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(ACCESS_TOKEN_KEY)
+    localStorage.removeItem(REFRESH_TOKEN_KEY)
+  }
 }
 
 function tokenNeedsRefresh(token: string) {
@@ -135,14 +165,14 @@ export function describeApiError(error: unknown): string {
 
 async function refreshAccessToken(): Promise<string | null> {
   const refreshToken = getRefreshToken()
-  if (!refreshToken) return null
   const refreshVersion = sessionVersion
 
   if (!refreshRequest) {
     refreshRequest = fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      credentials: "include",
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     })
       .then(async (response) => {
         const body = (await response.json()) as ApiEnvelope<TokenResponse>
@@ -238,7 +268,7 @@ if (typeof window !== "undefined") {
       try {
         const payload = JSON.parse(event.newValue)
         window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: payload, bubbles: true }))
-      } catch {}
+      } catch { }
     }
   })
 }
@@ -249,10 +279,10 @@ export function notifyDataInvalidated(detail: { path: string; method: string; ti
   window.dispatchEvent(new CustomEvent("careplus:data-invalidated", { detail: payload, bubbles: true }))
   try {
     syncChannel?.postMessage({ type: "DATA_INVALIDATED", detail: payload })
-  } catch {}
+  } catch { }
   try {
     localStorage.setItem("careplus:sync-pulse", JSON.stringify(payload))
-  } catch {}
+  } catch { }
 }
 
 export async function loadAuthenticatedImage(path?: string | null): Promise<string | null> {
@@ -285,6 +315,16 @@ export function openAuthenticatedPrintWindow(path: string): boolean {
   if (!printWindow) return false
   printWindow.opener = null
   return true
+}
+
+export interface ApiListAppointmentsParams {
+  page?: number
+  limit?: number
+  date?: string
+  doctorId?: string
+  departmentId?: string
+  status?: string
+  sort?: "date" | "recentlyCreated"
 }
 
 export const api = {
@@ -321,6 +361,7 @@ export const api = {
     return apiRequest<ApiPatient[]>(`/patients?${params.toString()}`)
   },
   listPatients: (search = "") => apiRequest<ApiPatient[]>(`/patients?limit=100${search ? `&search=${encodeURIComponent(search)}` : ""}`),
+  getPatient: (idOrMr: string) => apiRequest<ApiPatient>(`/patients/${encodeURIComponent(idOrMr)}`),
   getPatientProfile: (id: string) => apiRequest<ApiPatientProfileData>(`/patients/${encodeURIComponent(id)}/profile`),
   getPatientClinicalSummary: (id: string) => apiRequest<ApiPatientClinicalSummary>(`/patients/${encodeURIComponent(id)}/clinical-summary`),
   updatePatientClinicalHistory: (id: string, payload: Pick<ApiPatientClinicalSummary, "allergies" | "chronicConditions">) => apiRequest<Pick<ApiPatientClinicalSummary, "allergies" | "allergiesReviewed" | "chronicConditions" | "chronicConditionsReviewed">>(`/patients/${encodeURIComponent(id)}/clinical-summary`, {
@@ -377,20 +418,21 @@ export const api = {
   createNursingTask: (payload: ApiNursingTaskInput) => apiRequest<ApiNursingTask>("/nursing/tasks", { method: "POST", body: JSON.stringify(payload) }),
   completeNursingTask: (id: string) => apiRequest<ApiNursingTask>(`/nursing/tasks/${encodeURIComponent(id)}/complete`, { method: "POST" }),
   listNursingTasks: (admissionId: string) => apiRequest<ApiNursingTask[]>(`/nursing/tasks/${encodeURIComponent(admissionId)}`),
-  getAvailableSlots: (doctorId: string, date: string) => 
+  getAvailableSlots: (doctorId: string, date: string) =>
     apiRequest<{ slotsPerDay: string[]; bookedSlots: string[]; availableSlots: string[] }>(`/appointments/doctors/${encodeURIComponent(doctorId)}/slots?date=${encodeURIComponent(date)}`),
-  listAppointments: async ({ page = 1, limit = 100, all = true, sort = "date" }: { page?: number; limit?: number; all?: boolean; sort?: "date" | "recentlyCreated" } = {}) => {
-    const items: ApiAppointment[] = []
-    let currentPage = page
-    do {
-      const qs = new URLSearchParams({ page: String(currentPage), limit: String(limit), sort })
-      const currentItems = await apiRequest<ApiAppointment[]>(`/appointments?${qs.toString()}`)
-      items.push(...currentItems)
-      if (!all || currentItems.length < limit) break
-      currentPage += 1
-    } while (true)
-    return items
+  listAppointments: (params: ApiListAppointmentsParams = {}) => {
+    const qs = new URLSearchParams()
+    if (params.page) qs.set("page", String(params.page))
+    if (params.limit) qs.set("limit", String(params.limit))
+    if (params.date) qs.set("date", params.date)
+    if (params.doctorId) qs.set("doctorId", params.doctorId)
+    if (params.departmentId) qs.set("departmentId", params.departmentId)
+    if (params.status) qs.set("status", params.status)
+    if (params.sort) qs.set("sort", params.sort)
+    const query = qs.toString()
+    return apiRequest<ApiAppointment[]>(`/appointments${query ? `?${query}` : ""}`)
   },
+  getAppointment: (id: string) => apiRequest<ApiAppointment>(`/appointments/${encodeURIComponent(id)}`),
   listLabTests: (includeInactive = false) => apiRequest<ApiLabTest[]>(`/lab/tests${includeInactive ? "?includeInactive=true" : ""}`),
   getLabInventory: (search?: string, sort?: "name" | "low_stock" | "expiry") => apiRequest<ApiLabInventoryOverview>(`/lab/inventory?${new URLSearchParams({ ...(search ? { search } : {}), ...(sort ? { sort } : {}) }).toString()}`),
   createLabInventoryItem: (input: ApiLabInventoryItemInput) => apiRequest<ApiLabInventoryItem>("/lab/inventory/items", { method: "POST", body: JSON.stringify(input) }),
@@ -495,7 +537,7 @@ export const api = {
   updateLabSampleStatus: (id: string, status: ApiLabSampleStatus) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}/sample-status`, { method: "PATCH", body: JSON.stringify({ status }) }),
   enterLabResult: (id: string, payload: ApiLabResultInput) => apiRequest<ApiLabResult>(`/lab/orders/${encodeURIComponent(id)}/results`, { method: "POST", body: JSON.stringify(payload) }),
   amendLabResult: (id: string, payload: ApiLabResultInput & { reason: string }) => apiRequest<ApiLabResult>(`/lab/orders/${encodeURIComponent(id)}/results/amend`, { method: "POST", body: JSON.stringify(payload) }),
-  verifyLabOrder: (id: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}/verify`, { method: "POST" }),
+  verifyLabOrder: (id: string, expectedUpdatedAt?: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}/verify`, { method: "POST", body: expectedUpdatedAt ? JSON.stringify({ expectedUpdatedAt }) : undefined }),
   rejectLabSample: (id: string, reason: ApiLabSampleRejectionReason, otherReason?: string) => apiRequest<ApiLabSampleRejection>(`/lab/orders/${encodeURIComponent(id)}/reject-sample`, { method: "POST", body: JSON.stringify({ reason, otherReason }) }),
   recollectLabSample: (id: string, rejectionId: string) => apiRequest<ApiLabOrder>(`/lab/orders/${encodeURIComponent(id)}/sample-rejections/${encodeURIComponent(rejectionId)}/recollect`, { method: "POST" }),
   recordLabPrint: (id: string) => apiRequest<{ printedAt: string }>(`/lab/orders/${encodeURIComponent(id)}/printed`, { method: "POST" }),
@@ -571,7 +613,7 @@ export const api = {
   stockIn: (payload: ApiStockInInput) => apiRequest<ApiMedicineBatch>("/pharmacy/stock-in", { method: "POST", body: JSON.stringify(payload) }),
   dispense: (payload: ApiDispenseInput) => apiRequest<ApiPrescriptionItem>("/pharmacy/dispense", { method: "POST", body: JSON.stringify(payload) }),
   dispensePrescription: (prescriptionId: string, payload: { items: Array<{ prescriptionItemId: string; quantity: number }> }) =>
-    apiRequest<{ prescription: { id: string; status: "DISPENSED" }; sale: ApiPharmacySale }>(`/pharmacy/prescriptions/${encodeURIComponent(prescriptionId)}/dispense`, { method: "POST", body: JSON.stringify(payload) }),
+    apiRequest<{ prescription: { id: string; status: "DISPENSED" | "PARTIALLY_DISPENSED" }; sale: ApiPharmacySale }>(`/pharmacy/prescriptions/${encodeURIComponent(prescriptionId)}/dispense`, { method: "POST", body: JSON.stringify(payload) }),
   createPharmacySale: (payload: ApiCreatePharmacySaleInput, approvalToken?: string, adminPin?: string) => {
     const headers: Record<string, string> = { "Idempotency-Key": crypto.randomUUID() }
     if (approvalToken) headers["X-Discount-Approval-Token"] = approvalToken
@@ -644,7 +686,7 @@ export const api = {
   listPrescriptions: (status?: ApiPrescription["status"]) => apiRequest<ApiPrescription[]>(`/prescriptions?limit=100${status ? `&status=${status}` : ""}`),
   getPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}`),
   createPrescription: (payload: ApiCreatePrescriptionInput) => apiRequest<ApiPrescription>("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
-  signPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/sign`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
+  signPrescription: (id: string, expectedUpdatedAt?: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/sign`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: expectedUpdatedAt ? JSON.stringify({ expectedUpdatedAt }) : undefined }),
   voidPrescription: (id: string, reason: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
   printPrescription: (id: string) => apiRequest<ApiPrescription>(`/prescriptions/${encodeURIComponent(id)}/print`),
   getConsultationPrescriptionPrintData: (id: string) => apiRequest<ApiConsultationPrescriptionPrintData>(`/prescriptions/consultations/${encodeURIComponent(id)}/print`),
@@ -963,6 +1005,7 @@ export interface ApiDischargeInput {
   confirmUnpaidBalance?: boolean
   dischargeSummary?: string
   dischargeNotes?: string
+  overrideReason?: string
 }
 export interface ApiCreateWardRoundInput { subjective?: string; findings?: string; assessment?: string; plan?: string }
 export interface ApiWardRound extends ApiCreateWardRoundInput { id: string; admissionId: string; doctorId: string; roundAt: string; createdAt: string; signedAt?: string | null; vitalsSnapshot?: Record<string, unknown> | null; doctor?: { id: string; name: string } }
@@ -1393,7 +1436,7 @@ export interface ApiLabSampleRejection {
 }
 export type ApiUltrasoundStatus = "ORDERED" | "SCHEDULED" | "IN_PROGRESS" | "REPORTED" | "VERIFIED" | "DELIVERED" | "CANCELLED"
 export interface ApiUltrasoundOrder {
-  id: string; patientId: string; doctorId: string; technicianId?: string | null; consultationId?: string | null; examType: string; status: ApiUltrasoundStatus; priority: "ROUTINE" | "URGENT" | "STAT" | "EMERGENCY"; feeAmount: number | string; discountAmount: number | string; scheduledAt?: string | null; performedAt?: string | null; completedAt?: string | null; findings?: string | null; impression?: string | null; structuredData?: Record<string, ApiUltrasoundStructuredValue> | null; imageUrls: string[]; imageCaptions?: string[]; verifiedById?: string | null; verifiedByName?: string | null; verifiedAt?: string | null; amendments?: Array<{ id: string; reason: string; oldValues: Record<string, unknown>; newValues: Record<string, unknown>; createdAt: string; author: { id: string; name: string } }>; notes?: string | null; createdAt: string
+  id: string; patientId: string; doctorId: string; technicianId?: string | null; consultationId?: string | null; examType: string; status: ApiUltrasoundStatus; priority: "ROUTINE" | "URGENT" | "STAT" | "EMERGENCY"; feeAmount: number | string; discountAmount: number | string; scheduledAt?: string | null; performedAt?: string | null; completedAt?: string | null; findings?: string | null; impression?: string | null; structuredData?: Record<string, ApiUltrasoundStructuredValue> | null; imageUrls: string[]; imageCaptions?: string[]; verifiedById?: string | null; verifiedByName?: string | null; verifiedAt?: string | null; amendments?: Array<{ id: string; reason: string; oldValues: Record<string, unknown>; newValues: Record<string, unknown>; createdAt: string; author: { id: string; name: string } }>; notes?: string | null; createdAt: string; updatedAt?: string
   patient?: { id: string; mrNumber: string; firstName: string; lastName: string; age?: number | null; gender?: string }; doctor?: { signatureUrl?: string | null; user: { name: string } } | null; technician?: { id: string; name: string } | null; verifiedBy?: { id: string; name: string; doctorProfile?: { signatureUrl?: string | null } | null } | null; invoice?: { id: string; invoiceNumber: string; status: string; grandTotal: number | string; paidAmount: number | string; balanceAmount: number | string } | null
 }
 export interface ApiUltrasoundScanType { name: "Obstetric" | "Abdomen" | "KUB" | "Renal" | "Pelvis" | "Thyroid" | "Breast" | "Doppler" | "Other"; fee: number; enabled: boolean }
@@ -1405,7 +1448,7 @@ export interface ApiUltrasoundTemplate { id: string; examinationType: string; se
 export interface ApiCreateUltrasoundOrderInput { patientId: string; examType: string; priority?: "ROUTINE" | "URGENT" | "STAT"; feeAmount?: number; discountAmount?: number; discountType?: "AMOUNT" | "PERCENTAGE"; discountReason?: string; notes?: string; consultationId?: string; admissionId?: string }
 export interface ApiScheduleUltrasoundInput { scheduledAt: string; technicianId: string }
 export interface ApiCompleteUltrasoundInput { findings: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; imageUrls?: string[]; imageCaptions?: string[] }
-export interface ApiUltrasoundReviewInput { findings?: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; amendmentReason?: string }
+export interface ApiUltrasoundReviewInput { findings?: string; impression?: string; structuredData?: Record<string, ApiUltrasoundStructuredValue>; amendmentReason?: string; expectedUpdatedAt?: string }
 export interface ApiUltrasoundOverview {
   stats: { todayScans: number; pending: number; inProgress: number; awaitingVerification: number; urgent: number; todayCollected: number }
   recentActivity: Array<{ id: string; examType: string; status: ApiUltrasoundStatus; priority: string; createdAt: string; updatedAt: string; patient: { firstName: string; lastName: string; mrNumber: string } }>
@@ -1466,6 +1509,7 @@ export interface ApiLabResultInput {
   technicianNotes?: string
   reportRemarks?: string
   inventoryOverrideReason?: string
+  expectedUpdatedAt?: string
 }
 
 export function getPrescriptionShareUrl(token: string, resource: "verify" | "pdf") {
@@ -2045,8 +2089,9 @@ export interface ApiPrescription {
   consultationId?: string | null
   patientId: string
   doctorId: string
-  status: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID" | "DISPENSED"
+  status: "DRAFT" | "SIGNED" | "COMPLETED" | "VOID" | "DISPENSED" | "PARTIALLY_DISPENSED"
   createdAt: string
+  updatedAt?: string
   signedAt?: string | null
   items: ApiPrescriptionItem[]
   refillNumber?: number
@@ -2516,8 +2561,8 @@ export function toAppointment(appointment: ApiAppointment): Appointment {
   const age = appointment.patient.age != null
     ? appointment.patient.age
     : appointment.patient.dateOfBirth
-    ? Math.max(0, new Date().getFullYear() - new Date(appointment.patient.dateOfBirth).getFullYear())
-    : undefined
+      ? Math.max(0, new Date().getFullYear() - new Date(appointment.patient.dateOfBirth).getFullYear())
+      : undefined
 
   return {
     id: appointment.id,
@@ -2607,3 +2652,9 @@ export function toInvoice(invoice: ApiInvoice, patient?: Patient): Invoice {
     auditTrail: [],
   }
 }
+
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as { __careplusApi?: unknown }).__careplusApi = { apiRequest, api }
+}
+
+

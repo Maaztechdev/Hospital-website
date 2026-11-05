@@ -22,6 +22,8 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
   const [referral, setReferral] = React.useState("")
   const [instructions, setInstructions] = React.useState("")
   const [overrideBalance, setOverrideBalance] = React.useState(false)
+  const [overrideReason, setOverrideReason] = React.useState("")
+  const isAdmin = currentUser?.role?.toLowerCase() === "admin"
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [done, setDone] = React.useState(false)
   const [attendingDoctorUserId, setAttendingDoctorUserId] = React.useState<string | null>(null)
@@ -113,6 +115,7 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
         referral: referral.trim(),
         instructions: instructions.trim(),
         confirmUnpaidBalance: finalBalance > 0 ? overrideBalance : (overrideBalance || undefined),
+        overrideReason: finalBalance > 0 && overrideBalance ? overrideReason.trim() : undefined,
       })
       await refreshWardState()
       toast({ title: "Patient discharged", description: `${admission.patientName} discharged from ${admission.bedNumber}.`, variant: "success" })
@@ -285,11 +288,23 @@ export function DischargeModal({ bed, onClose, open, admissionOverride }: { bed:
             <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--cp-warning)]" />
             <div className="flex-1">
               <p className="text-sm font-semibold text-[var(--cp-ink)]">Outstanding balance: {formatCurrency(effectiveBalance)}</p>
-              <p className="mt-0.5 text-xs text-[var(--cp-ink-soft)]">This patient has an unpaid balance. Settle it in Billing, or override to discharge with balance pending.</p>
-              <label className="mt-2 flex items-center gap-2 text-xs font-medium text-[var(--cp-ink)]">
-                <input type="checkbox" checked={overrideBalance} onChange={(e) => setOverrideBalance(e.target.checked)} className="h-4 w-4 rounded border-[var(--cp-border-strong)]" />
-                Override and discharge with balance pending
-              </label>
+              {isAdmin ? (
+                <>
+                  <p className="mt-0.5 text-xs text-[var(--cp-ink-soft)]">This patient has an unpaid balance. Settle it in Billing, or provide an administrative override reason.</p>
+                  <label className="mt-2 flex items-center gap-2 text-xs font-medium text-[var(--cp-ink)]">
+                    <input type="checkbox" checked={overrideBalance} onChange={(e) => setOverrideBalance(e.target.checked)} className="h-4 w-4 rounded border-[var(--cp-border-strong)]" />
+                    Override and discharge with balance pending
+                  </label>
+                  {overrideBalance && (
+                    <div className="mt-2">
+                      <Label htmlFor="discharge-override-reason" className="text-xs font-medium text-[var(--cp-critical)]">Administrative Override Reason *</Label>
+                      <input id="discharge-override-reason" type="text" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Mandatory reason for overriding unpaid balance" className="mt-1 w-full rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 py-1.5 text-xs" required />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="mt-0.5 text-xs text-[var(--cp-critical)] font-medium">Unpaid balance remains. Only an administrator can override discharge when unpaid dues remain.</p>
+              )}
             </div>
           </div>
         )}
