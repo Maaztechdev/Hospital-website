@@ -95,6 +95,7 @@ enum PrescriptionStatus {
   COMPLETED
   VOID
   DISPENSED
+  PARTIALLY_DISPENSED
 }
 
 enum DepositStatus {
@@ -512,6 +513,7 @@ model Patient {
   email                      String?
   address                    String?
   cnic                       String?
+  normalizedCnic             String?     @map("normalized_cnic")
   bloodGroup                 BloodGroup? @map("blood_group")
   allergies                  String[]    @default([])
   allergiesReviewed          Boolean     @default(false) @map("allergies_reviewed")
@@ -545,6 +547,7 @@ model Patient {
   @@index([mrNumber])
   @@index([email])
   @@index([cnic])
+  @@index([normalizedCnic])
   @@index([lastName, firstName])
   @@map("patients")
 }
@@ -633,6 +636,7 @@ model Appointment {
   @@index([doctorId, appointmentDate, timeSlot])
   @@index([appointmentDate, status])
   @@index([status, appointmentDate])
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "idx_appointments_keyset")
   @@map("appointments")
 }
 
