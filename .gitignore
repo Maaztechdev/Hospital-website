@@ -40,3 +40,7 @@ Thumbs.db
 OVERNIGHT_REPORT.md
 overnight/
 scratch/
+*.dump
+playwright-final.*
+jest-final.json
+

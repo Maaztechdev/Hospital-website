@@ -7,7 +7,7 @@ afterAll(async () => {
   } catch {}
   try {
     if (redis.status !== "end") {
-      redis.disconnect(false);
+      await redis.quit().catch(() => redis.disconnect(false));
     }
   } catch {}
 });
