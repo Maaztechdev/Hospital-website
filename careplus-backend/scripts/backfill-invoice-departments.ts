@@ -44,8 +44,8 @@ function ensureTestDatabase() {
   const databaseName = databaseUrl
     ? new URL(databaseUrl).pathname.split("/").filter(Boolean).pop()?.split("?")[0]
     : undefined;
-  if (databaseName !== "careplus_test") {
-    throw new Error(`Invoice department backfill is restricted to careplus_test; configured database name: ${databaseName ?? "missing"}.`);
+  if (!databaseName || !databaseName.endsWith("_test")) {
+    throw new Error(`CRITICAL SAFETY ABORT: Database "${databaseName ?? "missing"}" does not end with "_test"!`);
   }
 }
 
@@ -94,7 +94,7 @@ export async function backfillInvoiceDepartments(
       }
     }
     return { counts, ambiguousCount: review.length, review };
-  });
+  }, { timeout: 30000, maxWait: 10000 });
 
   if (writeReport) {
     const lines = [
@@ -118,6 +118,7 @@ async function main() {
   if (args.some((arg) => arg !== "--dry-run" && arg !== "--apply") || (args.includes("--dry-run") && args.includes("--apply"))) {
     throw new Error("Usage: tsx scripts/backfill-invoice-departments.ts [--dry-run | --apply]");
   }
+  // Defaults to --dry-run unless --apply is specified
   const apply = args.includes("--apply");
   const prisma = new PrismaClient();
   try {
