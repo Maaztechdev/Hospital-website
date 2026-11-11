@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { Cross, Mail, Lock, LogIn } from "lucide-react"
+import { ArrowLeft, Cross, Mail, Lock, LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -62,6 +62,14 @@ export default function Login() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--cp-bg)] px-4 py-10">
       <div className="w-full max-w-sm">
+        <Link
+          to="/"
+          className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--cp-ink-soft)] transition-colors hover:bg-[var(--cp-surface)] hover:text-[var(--cp-primary)]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to website
+        </Link>
+
         <div className="mb-6 flex flex-col items-center text-center">
           <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--cp-primary)] text-white">
             <Cross className="h-6 w-6" />

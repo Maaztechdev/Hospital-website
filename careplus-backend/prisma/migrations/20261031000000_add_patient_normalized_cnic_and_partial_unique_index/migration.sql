@@ -34,8 +34,9 @@ ALTER TABLE "patients" ADD COLUMN IF NOT EXISTS "normalized_cnic" TEXT;
 
 -- 4. Backfill existing normalized_cnic values from cnic
 UPDATE "patients"
-SET "normalized_cnic" = regexp_replace(cnic, '\D', '', 'g')
-WHERE cnic IS NOT NULL AND ("normalized_cnic" IS NULL OR "normalized_cnic" != regexp_replace(cnic, '\D', '', 'g'));
+SET "normalized_cnic" = NULLIF(regexp_replace(cnic, '\D', '', 'g'), '')
+WHERE cnic IS NOT NULL
+  AND "normalized_cnic" IS DISTINCT FROM NULLIF(regexp_replace(cnic, '\D', '', 'g'), '');
 
 -- 5. Create index and partial unique index on normalized_cnic (ignoring NULLs and soft-deleted records)
 CREATE INDEX IF NOT EXISTS "patients_normalized_cnic_idx"
@@ -44,4 +45,3 @@ ON "patients" ("normalized_cnic");
 CREATE UNIQUE INDEX IF NOT EXISTS "patients_normalized_cnic_unique"
 ON "patients" ("normalized_cnic")
 WHERE "normalized_cnic" IS NOT NULL AND "deleted_at" IS NULL;
-

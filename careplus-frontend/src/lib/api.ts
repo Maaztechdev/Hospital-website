@@ -2504,18 +2504,41 @@ export function toTransfer(transfer: ApiTransferRecord, admission: ApiAdmission)
   }
 }
 
-export function toPatient(patient: ApiPatient): Patient {
-  const gender: Gender = patient.gender === "MALE" ? "Male" : patient.gender === "FEMALE" ? "Female" : "Other"
-  const formattedBloodGroup = formatBloodGroup(patient.bloodGroup)
+export type ApiPatientInputLike = {
+  id?: string
+  mrNumber: string
+  firstName: string
+  lastName: string
+  gender?: string | null
+  phone?: string | null
+  age?: number | null
+  dateOfBirth?: string | null
+  bloodGroup?: string | null
+  address?: string | null
+  email?: string | null
+  cnic?: string | null
+  allergies?: string[]
+  emergencyContactPhone?: string | null
+  emergencyContactName?: string | null
+  notes?: string | null
+  createdAt?: string
+  lastVisit?: string | null
+  balance?: number | string | null
+}
+
+export function toPatient(patient: ApiPatient | ApiPatientInputLike): Patient {
+  const rawGender = patient.gender ? String(patient.gender).toUpperCase() : ""
+  const gender: Gender = rawGender === "MALE" ? "Male" : rawGender === "FEMALE" ? "Female" : "Other"
+  const formattedBloodGroup = formatBloodGroup(patient.bloodGroup as any)
   const bloodGroup: BloodGroup = formattedBloodGroup === "—" ? "O+" : formattedBloodGroup
   const address = patient.address?.trim()
   return {
-    id: patient.id,
+    id: ("id" in patient && patient.id) ? patient.id : patient.mrNumber,
     mrNumber: patient.mrNumber,
     name: `${patient.firstName} ${patient.lastName}`.trim(),
     age: Math.max(0, Number(patient.age ?? 0)),
     gender,
-    phone: normalizePakistaniPhone(patient.phone),
+    phone: normalizePakistaniPhone(patient.phone ?? ""),
     email: patient.email ?? undefined,
     address: !address || address.toLowerCase() === "none" ? undefined : address,
     cnic: patient.cnic ?? undefined,
@@ -2523,7 +2546,7 @@ export function toPatient(patient: ApiPatient): Patient {
     allergies: patient.allergies ?? [],
     emergencyContact: patient.emergencyContactPhone ?? patient.emergencyContactName ?? "",
     notes: patient.notes ?? undefined,
-    registeredAt: patient.createdAt,
+    registeredAt: patient.createdAt ?? new Date().toISOString(),
     lastVisit: patient.lastVisit ?? undefined,
     balance: Number(patient.balance ?? 0),
     status: "Active" as const,

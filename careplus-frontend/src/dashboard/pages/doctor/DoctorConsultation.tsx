@@ -122,6 +122,9 @@ export default function DoctorConsultation() {
           .then((appt) => {
             if (!active) return
             setFetchedAppointment(toAppointment(appt))
+            if (appt.patient && !patient) {
+              setFetchedPatient(toPatient(appt.patient))
+            }
             const pId = (appt as { patientId?: string }).patientId || appt.patient?.mrNumber
             if (pId) {
               return resolvePatient(pId).then((p) => {
@@ -739,7 +742,7 @@ export default function DoctorConsultation() {
           activePrescription = found
           setRemotePrescription(found)
         }
-      } catch {}
+      } catch { }
     }
 
     const printWindow = window.open("", "_blank", "width=900,height=1000")
@@ -844,13 +847,13 @@ export default function DoctorConsultation() {
   const lastVisitRecord = consultationHistory.find((item) => item.id !== remoteConsultation?.id) ?? consultationHistory[0]
   const lastVitals = lastVisitRecord
     ? [
-        lastVisitRecord.bpSystolic && lastVisitRecord.bpDiastolic ? `BP ${lastVisitRecord.bpSystolic}/${lastVisitRecord.bpDiastolic}` : "",
-        lastVisitRecord.pulse ? `Pulse ${lastVisitRecord.pulse}` : "",
-        lastVisitRecord.temperature ? `Temp ${lastVisitRecord.temperature} °${lastVisitRecord.temperatureUnit ?? "F"}` : "",
-        lastVisitRecord.respiratoryRate ? `RR ${lastVisitRecord.respiratoryRate}` : "",
-        lastVisitRecord.weight ? `Wt ${lastVisitRecord.weight} kg` : "",
-        lastVisitRecord.oxygenSaturation ? `SpO2 ${lastVisitRecord.oxygenSaturation}%` : "",
-      ].filter(Boolean)
+      lastVisitRecord.bpSystolic && lastVisitRecord.bpDiastolic ? `BP ${lastVisitRecord.bpSystolic}/${lastVisitRecord.bpDiastolic}` : "",
+      lastVisitRecord.pulse ? `Pulse ${lastVisitRecord.pulse}` : "",
+      lastVisitRecord.temperature ? `Temp ${lastVisitRecord.temperature} °${lastVisitRecord.temperatureUnit ?? "F"}` : "",
+      lastVisitRecord.respiratoryRate ? `RR ${lastVisitRecord.respiratoryRate}` : "",
+      lastVisitRecord.weight ? `Wt ${lastVisitRecord.weight} kg` : "",
+      lastVisitRecord.oxygenSaturation ? `SpO2 ${lastVisitRecord.oxygenSaturation}%` : "",
+    ].filter(Boolean)
     : []
 
   return (
@@ -1125,20 +1128,20 @@ export default function DoctorConsultation() {
         <CardContent>
           <Input autoComplete="off" aria-label="Search lab tests" placeholder="Search lab catalog..." value={labSearch} onChange={(event) => setLabSearch(event.target.value)} className="mb-3 max-w-sm" />
           <div className="flex flex-wrap gap-2">
-          {labTests.filter((test) => test.testName.toLowerCase().includes(labSearch.toLowerCase())).map((test) => (
-            <button
-              key={test.id}
-              type="button"
-              disabled={locked}
-              onClick={() => toggleLab(test.id)}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                labRecs.includes(test.id) ? "border-[var(--cp-primary)] bg-[var(--cp-primary-light)] text-[var(--cp-primary)]" : "border-[var(--cp-border)] text-[var(--cp-ink-soft)] hover:border-[var(--cp-primary)]"
-              )}
-            >
-              {test.testName}
-            </button>
-          ))}
+            {labTests.filter((test) => test.testName.toLowerCase().includes(labSearch.toLowerCase())).map((test) => (
+              <button
+                key={test.id}
+                type="button"
+                disabled={locked}
+                onClick={() => toggleLab(test.id)}
+                className={cn(
+                  "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  labRecs.includes(test.id) ? "border-[var(--cp-primary)] bg-[var(--cp-primary-light)] text-[var(--cp-primary)]" : "border-[var(--cp-border)] text-[var(--cp-ink-soft)] hover:border-[var(--cp-primary)]"
+                )}
+              >
+                {test.testName}
+              </button>
+            ))}
           </div>
         </CardContent>
       </Card>
