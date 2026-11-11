@@ -124,10 +124,14 @@ Security & Administration Team`;
       return { sent: false, deliveryMethod: "smtp", resetUrl };
     }
   } else {
-    logger.info(
-      { to: toEmail, resetUrl },
-      "[MAILER NOTICE] SMTP is not configured. Reset link generated for local/dev use."
-    );
+    if (env.NODE_ENV === "development" || env.NODE_ENV === "test") {
+      logger.info(
+        { to: toEmail, resetUrl },
+        "[MAILER NOTICE] SMTP is not configured. Reset link generated for local/dev use."
+      );
+    } else {
+      logger.warn("SMTP not configured, reset email not sent");
+    }
     return { sent: true, deliveryMethod: "logged_dev", resetUrl };
   }
 }
