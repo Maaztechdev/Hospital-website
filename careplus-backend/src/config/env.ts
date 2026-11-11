@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { z } from "zod";
 
+export const envBoolean = () => z.enum(["true", "false"]).default("false").transform((value) => value === "true");
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(4000),
@@ -26,14 +28,14 @@ const envSchema = z.object({
   // ── SMTP / Mailer Configuration ──────────────────────────────
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().default(587),
-  SMTP_SECURE: z.coerce.boolean().default(false),
+  SMTP_SECURE: envBoolean(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default("Khalida Medicare Hospital <no-reply@khalida.pk>"),
-  AUTO_BACKUP_ENABLED: z.coerce.boolean().default(false),
+  AUTO_BACKUP_ENABLED: envBoolean(),
   BACKUP_RETENTION_DAYS: z.coerce.number().default(30),
   BACKUP_CRON_SCHEDULE: z.string().default("0 2 * * *"),
-  EXPOSE_DEV_RESET_TOKEN: z.coerce.boolean().default(false),
+  EXPOSE_DEV_RESET_TOKEN: envBoolean(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
@@ -78,8 +80,15 @@ export function assertProductionConfigSafe(config: {
   PASSWORD_RESET_SECRET: string;
   DATABASE_URL: string;
   BOOTSTRAP_ADMIN_PASSWORD?: string;
+  EXPOSE_DEV_RESET_TOKEN?: boolean;
 }): void {
   if (config.NODE_ENV !== "production") return;
+
+  if (config.EXPOSE_DEV_RESET_TOKEN) {
+    throw new ProductionConfigError(
+      "Production security violation: EXPOSE_DEV_RESET_TOKEN must be false in production."
+    );
+  }
 
   const forbiddenSecretSubstrings = [
     "change_me",

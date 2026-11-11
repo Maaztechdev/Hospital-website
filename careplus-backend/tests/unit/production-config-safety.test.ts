@@ -1,4 +1,4 @@
-import { assertProductionConfigSafe, ProductionConfigError } from "../../src/config/env";
+import { assertProductionConfigSafe, envBoolean, ProductionConfigError } from "../../src/config/env";
 
 describe("Unit: Production Config Safety Guard", () => {
   const validProductionConfig = {
@@ -11,6 +11,27 @@ describe("Unit: Production Config Safety Guard", () => {
 
   it("allows valid, strong secrets in production", () => {
     expect(() => assertProductionConfigSafe(validProductionConfig)).not.toThrow();
+  });
+
+  it.each([
+    ["false", false],
+    ["true", true],
+    [undefined, false],
+  ])("parses %s as %s", (value, expected) => {
+    expect(envBoolean().parse(value)).toBe(expected);
+  });
+
+  it.each(["yes", "1", ""])("rejects invalid boolean value %s", (value) => {
+    expect(() => envBoolean().parse(value)).toThrow();
+  });
+
+  it("rejects exposing development reset tokens in production", () => {
+    expect(() =>
+      assertProductionConfigSafe({
+        ...validProductionConfig,
+        EXPOSE_DEV_RESET_TOKEN: true,
+      })
+    ).toThrow("EXPOSE_DEV_RESET_TOKEN must be false in production");
   });
 
   it("does not enforce production rules in development or test", () => {
