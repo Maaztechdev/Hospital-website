@@ -1,4 +1,5 @@
-import { getAccessToken, subscribeToSession } from "./api"
+import { API_BASE_URL, getAccessToken, subscribeToSession } from "./api"
+import { buildRealtimeUrl } from "./realtime-url"
 
 let eventSource: EventSource | null = null
 let reconnectTimer: number | null = null
@@ -100,7 +101,7 @@ function cleanupEventSource() {
 
 async function obtainTicket(token: string): Promise<string | null> {
   try {
-    const res = await fetch("/api/v1/events/ticket", {
+    const res = await fetch(buildRealtimeUrl(API_BASE_URL, "/events/ticket"), {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -146,7 +147,7 @@ export async function initRealtime() {
       return
     }
 
-    const url = `/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`
+    const url = `${buildRealtimeUrl(API_BASE_URL, "/events/stream")}?ticket=${encodeURIComponent(ticket)}`
     eventSource = new EventSource(url, { withCredentials: true })
     isChannelLeader = true
 
