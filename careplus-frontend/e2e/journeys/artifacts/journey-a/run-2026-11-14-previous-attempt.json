@@ -1,0 +1,31 @@
+{
+  "journey": "journey-a",
+  "startedAt": "2026-11-14T02:34:32.574Z",
+  "steps": [],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "httpErrors": [],
+  "slowRequests": [],
+  "largeResponses": [],
+  "pages": [],
+  "dataCreated": [],
+  "notes": [
+    "Aborted before UI login and Journey 1; preflight gate 1 failed. No test DB reset, reseed, or journey writes were performed."
+  ],
+  "preflight": {
+    "status": "ABORTED",
+    "gate": "1 - fresh backend startup",
+    "attemptedSource": "careplus-backend/src/server.ts via current TSX source",
+    "processStartTime": null,
+    "processExitCode": 1,
+    "healthEndpoint": "http://127.0.0.1:4000/health",
+    "healthResponse": "Connection refused; curl.exe exit code 7. No process listened on port 4000.",
+    "startupError": "Error: Route.post() requires a callback function but got a [object Undefined] at appointments.routes.ts:153",
+    "nextGateStatus": "Not run: preflight gate 1 failed",
+    "missingSeedRoleFinding": "BILLING_MANAGER account/credentials are absent from prisma/seed.ts; this role was not logged in. Seed defines ultrasoundtech@careplus.local for ultrasound technician.",
+    "journeyStatus": "Not started",
+    "traceVideo": "No new browser trace or video was created because the browser journey was not started; existing artifacts were left untouched."
+  },
+  "endedAt": "2026-11-14T02:34:32.576Z"
+}

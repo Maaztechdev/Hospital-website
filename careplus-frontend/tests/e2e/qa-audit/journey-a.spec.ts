@@ -552,7 +552,7 @@ test.describe("PART 1: JOURNEY A - Real-World End-to-End Walk-in Patient", () =>
             expiryDate: new Date(Date.now() + 365 * 86_400_000),
             stockQuantity: 50,
             purchasePrice: 10,
-            salePrice: 20,
+            sellingPrice: 20,
           },
         })
       }

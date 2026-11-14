@@ -1,0 +1,1043 @@
+{
+  "journey": "journey-a",
+  "startedAt": "2026-11-11T15:05:36.465Z",
+  "steps": [
+    {
+      "step": "01. Home, departments, and doctors",
+      "role": "Public",
+      "expected": "Public pages load and department/doctor browsing is reachable.",
+      "actual": "Home, Departments (1943 chars), Doctors (905 chars), and booking form loaded.",
+      "status": "PASS",
+      "screenshot": "journey-a/step-01-home-departments-and-doctors.png",
+      "durationMs": 15283
+    },
+    {
+      "step": "02. Booking form validation and keyboard access",
+      "role": "Public",
+      "expected": "Empty form shows validation; keyboard focus is visible at 360px.",
+      "actual": "Required validation displayed. Keyboard focus before={\"tag\":\"BODY\",\"outline\":\"none\"} after Tab={\"tag\":\"SELECT\",\"outline\":\"none\"}.",
+      "status": "PASS",
+      "screenshot": "journey-a/step-02-booking-form-validation-and-keyboard-access.png",
+      "durationMs": 4585
+    },
+    {
+      "step": "03. Create online appointment",
+      "role": "Public",
+      "expected": "Select an available doctor/date/slot and submit E2E-A data; confirmation is shown.",
+      "actual": "Confirmation displayed for E2E-A-MWC93VN1 Patient; date=2026-11-12; bad phone was rejected; double-booking result=Same doctor/date/time slot no longer appears as available.",
+      "status": "PASS",
+      "screenshot": "journey-a/step-03-create-online-appointment.png",
+      "durationMs": 14964
+    },
+    {
+      "step": "04. Receptionist sign-in and online booking review",
+      "role": "Receptionist",
+      "expected": "Online appointment is visible with patient, doctor, date, and online source.",
+      "actual": "E2E-A-MWC93VN1 Patient was not created by the public booking step; no unrelated booking was changed.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-04-receptionist-sign-in-and-online-booking-review.png",
+      "durationMs": 5555,
+      "error": "BLOCKED: E2E-A-MWC93VN1 Patient was not created by the public booking step; no unrelated booking was changed."
+    },
+    {
+      "step": "05. Check-in and OPD fee collection",
+      "role": "Receptionist",
+      "expected": "Reception can confirm/check in the online booking, collect the fee, and render a receipt.",
+      "actual": "No E2E-A appointment is visible; check-in/payment was not attempted against another patient.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-05-check-in-and-opd-fee-collection.png",
+      "durationMs": 272,
+      "error": "BLOCKED: No E2E-A appointment is visible; check-in/payment was not attempted against another patient."
+    },
+    {
+      "step": "06. Doctor queue, ownership, and call next",
+      "role": "Doctor",
+      "expected": "Doctor queue shows assigned patients and call-next advances an eligible appointment.",
+      "actual": "E2E-A is not in the queue; Call next was not used on another patient.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-06-doctor-queue-ownership-and-call-next.png",
+      "durationMs": 5901,
+      "error": "BLOCKED: E2E-A is not in the queue; Call next was not used on another patient."
+    },
+    {
+      "step": "07. Consultation, prescription, and orders",
+      "role": "Doctor",
+      "expected": "Open consultation, record vitals/diagnosis/notes, create prescription and lab/ultrasound orders, complete and reopen.",
+      "actual": "E2E-A has no doctor queue entry; consultation/orders were not created.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-07-consultation-prescription-and-orders.png",
+      "durationMs": 1952,
+      "error": "BLOCKED: E2E-A has no doctor queue entry; consultation/orders were not created."
+    },
+    {
+      "step": "08. Patient summary print and completed-visit reopen",
+      "role": "Doctor",
+      "expected": "Reopen completed consultation and verify patient summary print page is non-empty.",
+      "actual": "No E2E-A patient record exists for profile/print/reopen checks.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-08-patient-summary-print-and-completed-visit-reopen.png",
+      "durationMs": 2445,
+      "error": "BLOCKED: No E2E-A patient record exists for profile/print/reopen checks."
+    },
+    {
+      "step": "09. Lab sample, results, verification, print, billing",
+      "role": "Lab Technician",
+      "expected": "Lab order is visible; collect sample, enter/verify results, print report and inspect billing history.",
+      "actual": "No E2E-A lab order exists because consultation did not complete.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-09-lab-sample-results-verification-print-billing.png",
+      "durationMs": 8215,
+      "error": "BLOCKED: No E2E-A lab order exists because consultation did not complete."
+    },
+    {
+      "step": "10. Ultrasound perform, report, finalize, print and billing",
+      "role": "Radiologist / Ultrasound",
+      "expected": "Use a seeded ultrasound/radiologist login to process the order and inspect billing.",
+      "actual": "No radiologist/ultrasound credentials are listed in README.md or START_HERE.md; no other credential source was used.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-10-ultrasound-perform-report-finalize-print-and-billing.png",
+      "durationMs": 273,
+      "error": "No radiologist/ultrasound credentials are listed in README.md or START_HERE.md; no other credential source was used."
+    },
+    {
+      "step": "11. Dispense prescription, FEFO, allergy warning and pharmacy bill",
+      "role": "Pharmacist",
+      "expected": "Pharmacist dispenses an order, checks FEFO/stock/allergy information, collects payment and prints bill.",
+      "actual": "No E2E-A prescription was created; dispense/payment was not attempted.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-11-dispense-prescription-fefo-allergy-warning-and-pharmacy-bill.png",
+      "durationMs": 8236,
+      "error": "BLOCKED: No E2E-A prescription was created; dispense/payment was not attempted."
+    },
+    {
+      "step": "12. Department payment collection and refund/void authorization",
+      "role": "Receptionist",
+      "expected": "Collect department balances, test partial payment, and verify refund/void access by authorized role.",
+      "actual": "No E2E-A bills exist; payment/refund actions were not attempted.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-12-department-payment-collection-and-refund-void-authorization.png",
+      "durationMs": 4819,
+      "error": "BLOCKED: No E2E-A bills exist; payment/refund actions were not attempted."
+    },
+    {
+      "step": "13. Doctor admission, deposit, bed state, and admission slip",
+      "role": "Doctor",
+      "expected": "Admit E2E-A from patient profile; verify financial steps are skipped and deposit/bed/slip are linked.",
+      "actual": "E2E-A has no patient profile; admission was not attempted.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-13-doctor-admission-deposit-bed-state-and-admission-slip.png",
+      "durationMs": 7837,
+      "error": "BLOCKED: E2E-A has no patient profile; admission was not attempted."
+    },
+    {
+      "step": "14. Ward nursing, medicine, rounds and bed-rent view",
+      "role": "Nurse",
+      "expected": "Nurse sees E2E-A admission and can record vitals, medicines and nursing notes.",
+      "actual": "Action failed: page.waitForURL: Timeout 15000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation until \"load\"\n============================================================",
+      "status": "FAIL",
+      "screenshot": "journey-a/step-14-ward-nursing-medicine-rounds-and-bed-rent-view.png",
+      "durationMs": 17907,
+      "error": "page.waitForURL: Timeout 15000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation until \"load\"\n============================================================"
+    },
+    {
+      "step": "15. OT scheduling, past-time rejection and conflict detection",
+      "role": "Doctor",
+      "expected": "Schedule future surgery, reject past schedule and conflicting OT room/time.",
+      "actual": "OT page text=; schedule actions=(none).",
+      "status": "PASS",
+      "screenshot": "journey-a/step-15-ot-scheduling-past-time-rejection-and-conflict-detection.png",
+      "durationMs": 6084
+    },
+    {
+      "step": "16. Discharge clearance and final IPD billing",
+      "role": "Nurse",
+      "expected": "Unpaid discharge is blocked; after payment nurse and billing clearance complete, bed is released and summary prints.",
+      "actual": "No E2E-A admission exists; no other patient's discharge was opened.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-16-discharge-clearance-and-final-ipd-billing.png",
+      "durationMs": 5570,
+      "error": "BLOCKED: No E2E-A admission exists; no other patient's discharge was opened."
+    },
+    {
+      "step": "17. Patient profile tabs and UI consistency",
+      "role": "Doctor",
+      "expected": "Every profile tab opens and reflects the patient journey.",
+      "actual": "E2E-A patient is absent; profile tabs cannot be checked.",
+      "status": "BLOCKED",
+      "screenshot": "journey-a/step-17-patient-profile-tabs-and-ui-consistency.png",
+      "durationMs": 8401,
+      "error": "BLOCKED: E2E-A patient is absent; profile tabs cannot be checked."
+    },
+    {
+      "step": "18. Notifications, session persistence, responsive and cross-role access",
+      "role": "Doctor",
+      "expected": "Check notifications, refresh session, direct forbidden URL, and 360/768px doctor/profile responsiveness.",
+      "actual": "Notifications=\"\"; refresh kept session=true; doctor->admin direct navigation result=http://127.0.0.1:5173/dashboard/admin ; 360px queue chars=18; 768px profile list captured.",
+      "status": "PASS",
+      "screenshot": "journey-a/step-18-notifications-session-persistence-responsive-and-cross-role-.png",
+      "durationMs": 23417
+    },
+    {
+      "step": "19. Admin audit logs, reports, merged department billing and RBAC",
+      "role": "Admin",
+      "expected": "Admin pages load and expose merged Lab/Pharmacy/Ultrasound billing, reports, audit logs, and print paths.",
+      "actual": "/dashboard/billing; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\"; visible text:  | /dashboard/lab?section=billing; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\"; visib | /dashboard/pharmacy?section=billing; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\";  | /dashboard/ultrasound?section=billing; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\" | /dashboard/reports; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\"; visible text:  | /dashboard/audit-logs; title=\"Khalida Medicare Hospital — Compassionate Care, Modern Medicine\"; visible text: ; admin sidebar sample=Overview, Patients, Appointments, OPD Queue, Doctor Panel, Lab, Pharmacy, Ultrasound, All billing, Ward Board, Nurse Panel, Operation Theatre, Reports, Audit Logs, Settings, Users, Backup & Restore, Dashboard.",
+      "status": "PASS",
+      "screenshot": "journey-a/step-19-admin-audit-logs-reports-merged-department-billing-and-rbac.png",
+      "durationMs": 23984
+    },
+    {
+      "step": "20. End-of-journey read-only reconciliation",
+      "role": "Admin",
+      "expected": "Read-only DB check for E2E-A patient, appointment, invoices/payments, admissions, surgery, tests, and audit rows.",
+      "actual": "{\"prefix\":\"E2E-A-MWC93VN1\",\"patients\":[{\"mrNumber\":\"MR-2026-000010\",\"name\":\"E2E-A-MWC93VN1 Patient\",\"phone\":\"03009536493\"}],\"appointments\":[{\"status\":\"PENDING_APPROVAL\",\"source\":\"WEBSITE\",\"date\":\"2026-11-12T00:00:00.000Z\",\"time\":\"1970-01-01T08:00:00.000Z\"}],\"invoices\":[],\"payments\":[],\"admissions\":0,\"surgeries\":0,\"labOrders\":0,\"ultrasoundOrders\":0,\"ledgerRows\":0,\"auditRows\":0}",
+      "status": "PASS",
+      "screenshot": "journey-a/step-20-end-of-journey-read-only-reconciliation.png",
+      "durationMs": 738
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_5e57b0fa5c664d619ed0c14c47e3c74a :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_0831dfbfd2cd460a823f117f7397e6ac :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_bb743a810d33490f86b39945a1b8381a :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_f1577823289644faa91e4739f9ae5bbb :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_d1f7ec7348914cc5b3157fd713551982 :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_c082879b6f994b788ed4a27bed074f9d :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:4000/api/v1/events/stream?ticket=ssetkt_2fc77218a1d044e3bedeee3e7732bc94 :: net::ERR_ABORTED"
+  ],
+  "httpErrors": [
+    "400 http://127.0.0.1:4000/api/v1/appointments/public/doctors/57529be9-f0a5-4c61-ad3a-70d4fbd7deb5/slots?date=2026-11-10",
+    "500 http://127.0.0.1:4000/api/v1/auth/login"
+  ],
+  "slowRequests": [],
+  "largeResponses": [
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=35fd88a1",
+      "bytes": 2819617
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=35fd88a1",
+      "bytes": 1417034
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/framer-motion.js?v=35fd88a1",
+      "bytes": 1878917
+    },
+    {
+      "url": "http://127.0.0.1:5173/node_modules/.vite/deps/lucide-react.js?v=35fd88a1",
+      "bytes": 4163713
+    }
+  ],
+  "pages": [
+    "http://127.0.0.1:5173/",
+    "http://127.0.0.1:5173/",
+    "http://127.0.0.1:5173/departments",
+    "http://127.0.0.1:5173/departments",
+    "http://127.0.0.1:5173/doctors",
+    "http://127.0.0.1:5173/doctors",
+    "http://127.0.0.1:5173/appointment",
+    "http://127.0.0.1:5173/appointment",
+    "http://127.0.0.1:5173/appointment",
+    "http://127.0.0.1:5173/appointment",
+    "http://127.0.0.1:5173/appointment?department=8c2ecc3b-93ee-4648-9c66-8fcd53765102&doctor=57529be9-f0a5-4c61-ad3a-70d4fbd7deb5",
+    "http://127.0.0.1:5173/appointment?department=8c2ecc3b-93ee-4648-9c66-8fcd53765102&doctor=57529be9-f0a5-4c61-ad3a-70d4fbd7deb5",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/appointments",
+    "http://127.0.0.1:5173/dashboard/appointments",
+    "http://127.0.0.1:5173/dashboard/appointments?date=today&sort=date&pageSize=10",
+    "http://127.0.0.1:5173/dashboard/appointments?date=today&sort=date&pageSize=10",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/queue",
+    "http://127.0.0.1:5173/dashboard/queue",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/lab",
+    "http://127.0.0.1:5173/dashboard/lab",
+    "http://127.0.0.1:5173/dashboard/lab/reports",
+    "http://127.0.0.1:5173/dashboard/lab/reports",
+    "http://127.0.0.1:5173/dashboard/lab/billing",
+    "http://127.0.0.1:5173/dashboard/lab/billing",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/pharmacy",
+    "http://127.0.0.1:5173/dashboard/pharmacy",
+    "http://127.0.0.1:5173/dashboard/pharmacy/invoice-history",
+    "http://127.0.0.1:5173/dashboard/pharmacy/invoice-history",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/appointments",
+    "http://127.0.0.1:5173/dashboard/billing/collect",
+    "http://127.0.0.1:5173/dashboard/billing/collect",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/ot",
+    "http://127.0.0.1:5173/dashboard/ot",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/nurse",
+    "http://127.0.0.1:5173/dashboard/ward",
+    "http://127.0.0.1:5173/dashboard/ward",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/doctor",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/admin",
+    "http://127.0.0.1:5173/dashboard/admin",
+    "http://127.0.0.1:5173/dashboard/queue",
+    "http://127.0.0.1:5173/dashboard/queue",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/patients",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/login",
+    "http://127.0.0.1:5173/dashboard/admin",
+    "http://127.0.0.1:5173/dashboard/billing",
+    "http://127.0.0.1:5173/dashboard/billing",
+    "http://127.0.0.1:5173/dashboard/lab?section=billing",
+    "http://127.0.0.1:5173/dashboard/lab?section=billing",
+    "http://127.0.0.1:5173/dashboard/pharmacy?section=billing",
+    "http://127.0.0.1:5173/dashboard/pharmacy?section=billing",
+    "http://127.0.0.1:5173/dashboard/ultrasound?section=billing",
+    "http://127.0.0.1:5173/dashboard/ultrasound?section=billing",
+    "http://127.0.0.1:5173/dashboard/reports",
+    "http://127.0.0.1:5173/dashboard/reports",
+    "http://127.0.0.1:5173/dashboard/audit-logs",
+    "http://127.0.0.1:5173/dashboard/audit-logs"
+  ],
+  "dataCreated": [
+    "Public booking name=E2E-A-MWC93VN1 Patient; phone=03009536493; date=2026-11-12; doctor=57529be9-f0a5-4c61-ad3a-70d4fbd7deb5",
+    "Patient MR-2026-000010 E2E-A-MWC93VN1 Patient"
+  ],
+  "notes": [
+    "Double-booking check: Same doctor/date/time slot no longer appears as available.",
+    "The public appointment form does not expose an allergy field; Latex could not be entered as part of the public booking.",
+    "Lab queue/actions: (none); reports text=.",
+    "Pharmacy actions=(none); history=Khalida Medicare Hospital Pharmacy Billing History Invoices Pharmacy Reports Khata Discount Audit Voided Sales & Returns Patients Collapse Bilal Pharmacist Pharmacist Dashboard Pharmacy invoice-history Pharmacy Billing History Manual Invoice Invoice history Pending payments All statuses Unpaid or partial Unpaid Partial Paid Refunded Partially refun.",
+    "Read-only reconciliation: {\"prefix\":\"E2E-A-MWC93VN1\",\"patients\":[{\"mrNumber\":\"MR-2026-000010\",\"name\":\"E2E-A-MWC93VN1 Patient\",\"phone\":\"03009536493\"}],\"appointments\":[{\"status\":\"PENDING_APPROVAL\",\"source\":\"WEBSITE\",\"date\":\"2026-11-12T00:00:00.000Z\",\"time\":\"1970-01-01T08:00:00.000Z\"}],\"invoices\":[],\"payments\":[],\"admissions\":0,\"surgeries\":0,\"labOrders\":0,\"ultrasoundOrders\":0,\"ledgerRows\":0,\"auditRows\":0}"
+  ],
+  "endedAt": "2026-11-11T15:08:23.065Z"
+}

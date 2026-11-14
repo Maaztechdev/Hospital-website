@@ -12,9 +12,9 @@ test("Admin updates pharmacy settings, configures a PIN, uploads a logo, and use
     cashierMaxDiscountPercent: 10,
     lossAlertThreshold: 0,
     defaultLowStockLevel: 10,
-    logoUrl: null,
+    logoUrl: null as string | null,
     adminPinConfigured: false,
-    lastBackupAt: null,
+    lastBackupAt: null as string | null,
   }
   let updatedSettings: Record<string, unknown> | undefined
   let pinPayload: Record<string, unknown> | undefined

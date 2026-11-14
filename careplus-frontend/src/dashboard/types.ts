@@ -7,7 +7,6 @@ export type Role =
   | "receptionist"
   | "doctor"
   | "lab_technician"
-  | "pathologist"
   | "ultrasound_tech"
   | "ultrasound_technician"
   | "radiologist"
@@ -20,7 +19,6 @@ export const ROLE_LABELS: Record<Role, string> = {
   receptionist: "Receptionist",
   doctor: "Doctor",
   lab_technician: "Lab Technician",
-  pathologist: "Pathologist",
   ultrasound_tech: "Ultrasound Technician",
   ultrasound_technician: "Ultrasound Technician",
   radiologist: "Radiologist",
@@ -36,8 +34,6 @@ export interface Patient {
   mrNumber: string
   name: string
   age: number
-  dob?: string
-  dateOfBirth?: string
   gender: Gender
   phone: string
   email?: string
@@ -46,7 +42,6 @@ export interface Patient {
   bloodGroup: BloodGroup
   allergies: string[]
   emergencyContact: string
-  emergencyContactName?: string
   notes?: string
   registeredAt: string // ISO datetime
   lastVisit?: string
@@ -71,8 +66,6 @@ export interface Appointment {
   token: number
   mrNumber: string
   patientName: string
-  age?: number
-  gender?: Gender
   doctorId: string
   doctorName: string
   department: string
@@ -82,7 +75,6 @@ export interface Appointment {
   status: AppointmentStatus
   priority: Priority
   reason?: string
-  chiefComplaint?: string
   rejectionReason?: string
   createdAt: string
   waitingSince?: string // ISO datetime, set when status becomes Waiting
@@ -90,13 +82,10 @@ export interface Appointment {
 
 export interface Doctor {
   id: string
-  userId?: string
   name: string
   department: string
   designation: string
   slotsPerDay: string[] // e.g. ["09:00","09:20",...]
-  specialization?: string
-  specialty?: string
 }
 
 export type VisitStage =
@@ -124,36 +113,21 @@ export interface TimelineEvent {
 
 export interface VitalSigns {
   bp: string
-  systolic?: string
-  diastolic?: string
   temperature: string
-  temperatureUnit?: "F" | "C"
   pulse: string
   weight: string
   spo2: string
   respiratoryRate: string
-  heightCm?: string
 }
 
 export interface PrescriptionItem {
   id: string
   medicineId?: string
-  medicineName?: string
   medicine: string
-  genericName?: string
-  dosage?: string
-  legacyDosage?: string
-  doseAmount?: string | number
-  doseUnit?: string
+  dosage: string
   route: string
-  frequency?: string
-  legacyFrequency?: string
-  frequencyCode?: string
-  duration?: string
-  legacyDuration?: string
-  durationDays?: number
-  durationValue?: string | number
-  durationUnit?: "days" | "weeks" | "months" | string
+  frequency: string
+  duration: string
   instructions?: string
 }
 
@@ -169,17 +143,15 @@ export interface Consultation {
   chiefComplaint: string
   clinicalNotes: string
   diagnosis: string
-  diagnosisCode?: string
   prescriptions: PrescriptionItem[]
   labRecommendations: string[]
   followUpDate?: string
-  followUpInstructions?: string | null
   referral?: string
   status: "Draft" | "Signed"
   signedAt?: string
 }
 
-export type LabOrderStatus = "Ordered" | "Sample Collected" | "Processing" | "Completed" | "Verified" | "Cancelled"
+export type LabOrderStatus = "Ordered" | "Sample Collected" | "Processing" | "Completed" | "Verified"
 export type LabInterpretation = "Normal" | "High" | "Low" | "Critical"
 
 export interface LabOrder {
@@ -191,9 +163,6 @@ export interface LabOrder {
   orderDate: string
   priority: Priority
   status: LabOrderStatus
-  orderNumber?: string
-  sampleCollectedAt?: string | null
-  criticalResult?: boolean
   resultValue?: string
   resultUnit?: string
   referenceRange?: string
@@ -202,7 +171,6 @@ export interface LabOrder {
   reportFileName?: string
   verifiedBy?: string
   verifiedAt?: string
-  verifiedDesignation?: string
 }
 
 export interface Medicine {
@@ -229,8 +197,7 @@ export interface StockMovement {
   staff: string
 }
 
-export type InvoiceStatus = "Paid" | "Partial" | "Refunded" | "Partially Refunded" | "Unpaid" | "Void"
-export type InvoiceDepartment = "RECEPTION" | "LAB" | "PHARMACY" | "ULTRASOUND" | "IPD"
+export type InvoiceStatus = "Paid" | "Partial" | "Unpaid" | "Void"
 
 export interface InvoiceLineItem {
   id: string
@@ -243,21 +210,16 @@ export interface InvoiceLineItem {
 
 export interface Payment {
   id: string
-  type?: "PAYMENT" | "REFUND"
   amount: number
-  method: "Cash" | "Card" | "Bank Transfer" | "Mobile Wallet" | "Online"
+  method: "Cash" | "Card" | "Bank Transfer" | "Mobile Wallet"
   date: string
   receivedBy?: string
-  referenceNumber?: string
   notes?: string
-  reason?: string
-  reversed?: boolean
 }
 
 export interface Invoice {
   id: string
   invoiceNumber?: string
-  department?: InvoiceDepartment | null
   grandTotal?: number
   paidAmount?: number
   balanceAmount?: number
@@ -268,8 +230,6 @@ export interface Invoice {
   payments: Payment[]
   status: InvoiceStatus
   voidReason?: string
-  voidedAt?: string
-  voidedBy?: string
   auditTrail: { action: string; date: string; by: string; note?: string }[]
 }
 
@@ -305,12 +265,10 @@ export interface Bed {
   patientName?: string
   doctorName?: string
   admittedAt?: string
-  depositPending?: boolean
-  roundDoneToday?: boolean
 }
 
 export type AdmissionStatus = "Admitted" | "Discharged" | "Transferred Out"
-export type AdmissionType = "Emergency" | "Planned" | "Referral" | "Transfer" | "Day care"
+export type AdmissionType = "Emergency" | "Planned" | "Referral"
 
 export interface Admission {
   id: string
@@ -325,7 +283,6 @@ export interface Admission {
   admissionDate: string
   reason: string
   depositAmount: number
-  dailyRate?: number
   notes?: string
   status: AdmissionStatus
   dischargeDate?: string
@@ -349,7 +306,7 @@ export interface TransferRecord {
   by: string
 }
 
-export type OTStatus = "Scheduled" | "Pre-op" | "In Progress" | "Recovery" | "Completed" | "Cancelled" | "Postponed"
+export type OTStatus = "Scheduled" | "Pre-op" | "In Progress" | "Recovery" | "Completed" | "Cancelled"
 
 export interface ChecklistItem {
   id: string
@@ -364,17 +321,6 @@ export interface OTActivityEntry {
   at: string
 }
 
-export interface SurgeryStatusEvent {
-  id: string
-  surgeryId: string
-  fromStatus?: string | null
-  toStatus: string
-  changedBy: string
-  actorName: string
-  reason?: string | null
-  createdAt: string
-}
-
 export interface Surgery {
   id: string
   mrNumber: string
@@ -382,10 +328,7 @@ export interface Surgery {
   procedureName: string
   surgeonId: string
   surgeonName: string
-  assistantSurgeonName?: string
   otRoom: string
-  priority?: "Elective" | "Urgent" | "Emergency"
-  anesthesiaType?: string
   scheduledDate: string // ISO date
   scheduledTime: string // HH:mm
   durationMinutes: number
@@ -393,14 +336,6 @@ export interface Surgery {
   notes?: string
   preOpChecklist: ChecklistItem[]
   activityLog: OTActivityEntry[]
-  intraoperativeNotes?: string | null
-  outcomeNotes?: string | null
-  postOpNotes?: string | null
-  emergencyOverrideReason?: string | null
-  postponeReason?: string | null
-  statusEvents?: SurgeryStatusEvent[]
-  admissionId?: string | null
-  otCharge?: number | null
 }
 
 export type AuditActionType = string
