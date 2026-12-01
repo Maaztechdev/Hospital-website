@@ -69,7 +69,7 @@ test("patient, discharge, and prescription print routes load complete A4 documen
       Object.defineProperty(window, "__printCallCount", { configurable: true, writable: true, value: 0 })
       Object.defineProperty(window, "__printedText", { configurable: true, writable: true, value: "" })
       window.print = () => {
-        const target = window as unknown as Window & { __printCallCount: number; __printedText: string }
+        const target = window as Window & { __printCallCount: number; __printedText: string }
         target.__printCallCount += 1
         target.__printedText = document.body.innerText
       }

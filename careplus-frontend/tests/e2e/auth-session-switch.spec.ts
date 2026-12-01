@@ -62,21 +62,22 @@ test("parallel unauthorized API requests share one refresh and retry successfull
     const originalFetch = window.fetch.bind(window)
     Object.defineProperty(window, "__refreshCallCount", { configurable: false, writable: true, value: 0 })
     Object.defineProperty(window, "__authMe401Count", { configurable: false, writable: true, value: 0 })
-    window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    window.fetch = (input, init) => {
       const url = String(input)
-      const win = window as any
-      if (url.includes("/auth/me") && win.__authMe401Count < 2) {
-        win.__authMe401Count = (win.__authMe401Count || 0) + 1
+      if (url.includes("/auth/me") && (window as Window & { __authMe401Count: number }).__authMe401Count < 2) {
+        const current = (window as Window & { __authMe401Count: number }).__authMe401Count
+          ; (window as Window & { __authMe401Count: number }).__authMe401Count = current + 1
         return Promise.resolve(new Response(JSON.stringify({ success: false, data: null, message: "Invalid or expired access token", errors: null }), {
           status: 401,
           headers: { "Content-Type": "application/json" },
         }))
       }
       if (url.includes("/auth/refresh")) {
-        win.__refreshCallCount = (win.__refreshCallCount || 0) + 1
+        const current = (window as Window & { __refreshCallCount: number }).__refreshCallCount
+          ; (window as Window & { __refreshCallCount: number }).__refreshCallCount = current + 1
       }
       return originalFetch(input, init)
-    }) as typeof window.fetch
+    }
   })
   await page.goto("/dashboard/login")
   await signIn(page, admin)
@@ -99,8 +100,8 @@ test("parallel unauthorized API requests share one refresh and retry successfull
       callMe = () => mod.api.me()
     }
     const users = await Promise.all([callMe(), callMe()])
-    const refreshCalls = (window as any).__refreshCallCount
-    const unauthorizedCalls = (window as any).__authMe401Count
+    const refreshCalls = (window as Window & { __refreshCallCount: number }).__refreshCallCount
+    const unauthorizedCalls = (window as Window & { __authMe401Count: number }).__authMe401Count
     return { users, refreshCalls, unauthorizedCalls }
   })
   expect(results.users).toHaveLength(2)

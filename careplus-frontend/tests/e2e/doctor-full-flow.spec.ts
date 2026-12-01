@@ -195,7 +195,7 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
       Object.defineProperty(window, "__printCallCount", { configurable: true, writable: true, value: 0 })
       Object.defineProperty(window, "__printedText", { configurable: true, writable: true, value: "" })
       window.print = () => {
-        const current = window as unknown as Window & { __printCallCount: number; __printedText: string }
+        const current = window as Window & { __printCallCount: number; __printedText: string }
         current.__printCallCount += 1
         current.__printedText = document.body.innerText
       }
@@ -490,67 +490,67 @@ test("doctor-full-flow: queue, consultations, prescription, ward, OT, discharge,
     let cleanupError: unknown
     try {
       await prisma.$transaction(async (tx) => {
-        const consultations = await tx.consultation.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, appointmentId: true } })
-        const consultationIds = consultations.map((item) => item.id)
-        const admissions = await tx.admission.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, bedId: true } })
-        const admissionIds = admissions.map((item) => item.id)
-        const invoices = await tx.invoice.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
-        const invoiceIds = invoices.map((item) => item.id)
-        const labOrders = await tx.labOrder.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, invoiceId: true } })
-        const labOrderIds = labOrders.map((item) => item.id)
-        const ultrasoundOrders = await tx.ultrasoundOrder.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
-        const ultrasoundOrderIds = ultrasoundOrders.map((item) => item.id)
-        const surgeries = await tx.surgery.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
-        const surgeryIds = surgeries.map((item) => item.id)
-        const prescriptions = await tx.prescription.findMany({ where: { consultationId: { in: consultationIds } }, select: { id: true } })
-        const prescriptionIds = prescriptions.map((item) => item.id)
-        const allEntityIds = [
-          ...patientIds, ...appointmentIds, ...consultationIds, ...admissionIds, ...labOrderIds,
-          ...ultrasoundOrderIds, ...surgeryIds, ...prescriptionIds,
-        ]
+      const consultations = await tx.consultation.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, appointmentId: true } })
+      const consultationIds = consultations.map((item) => item.id)
+      const admissions = await tx.admission.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, bedId: true } })
+      const admissionIds = admissions.map((item) => item.id)
+      const invoices = await tx.invoice.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
+      const invoiceIds = invoices.map((item) => item.id)
+      const labOrders = await tx.labOrder.findMany({ where: { patientId: { in: patientIds } }, select: { id: true, invoiceId: true } })
+      const labOrderIds = labOrders.map((item) => item.id)
+      const ultrasoundOrders = await tx.ultrasoundOrder.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
+      const ultrasoundOrderIds = ultrasoundOrders.map((item) => item.id)
+      const surgeries = await tx.surgery.findMany({ where: { patientId: { in: patientIds } }, select: { id: true } })
+      const surgeryIds = surgeries.map((item) => item.id)
+      const prescriptions = await tx.prescription.findMany({ where: { consultationId: { in: consultationIds } }, select: { id: true } })
+      const prescriptionIds = prescriptions.map((item) => item.id)
+      const allEntityIds = [
+        ...patientIds, ...appointmentIds, ...consultationIds, ...admissionIds, ...labOrderIds,
+        ...ultrasoundOrderIds, ...surgeryIds, ...prescriptionIds,
+      ]
 
-        if (allEntityIds.length) {
-          await tx.notification.deleteMany({ where: { relatedEntityId: { in: allEntityIds } } })
-          await tx.auditLog.deleteMany({ where: { entityId: { in: allEntityIds } } })
-        }
-        if (surgeryIds.length) await tx.surgery.deleteMany({ where: { id: { in: surgeryIds } } })
-        if (prescriptionIds.length) await tx.prescriptionShare.deleteMany({ where: { prescriptionId: { in: prescriptionIds } } })
-        if (prescriptionIds.length) await tx.prescription.deleteMany({ where: { id: { in: prescriptionIds } } })
-        if (admissionIds.length) await tx.patientLedgerEntry.deleteMany({ where: { admissionId: { in: admissionIds } } })
-        if (labOrderIds.length) {
-          await tx.$executeRaw`ALTER TABLE "lab_order_events" DISABLE TRIGGER "lab_order_events_immutable"`
-          await tx.labOrderEvent.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-          await tx.$executeRaw`ALTER TABLE "lab_order_events" ENABLE TRIGGER "lab_order_events_immutable"`
-          await tx.labSampleRejection.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-          await tx.labInventoryConsumption.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-          await tx.labLedgerEntry.deleteMany({
-            where: { OR: [{ labOrderId: { in: labOrderIds } }, { invoiceId: { in: invoiceIds } }] },
-          })
-          await tx.labResultParameter.deleteMany({ where: { result: { labOrderId: { in: labOrderIds } } } })
-          await tx.labResult.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-          await tx.labReportAttachment.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
-          await tx.labOrder.deleteMany({ where: { id: { in: labOrderIds } } })
-        }
-        if (ultrasoundOrderIds.length) await tx.ultrasoundOrder.deleteMany({ where: { id: { in: ultrasoundOrderIds } } })
-        if (invoiceIds.length) {
-          await tx.payment.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
-          await tx.invoiceItem.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
-          await tx.discountAudit.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
-          await tx.invoice.deleteMany({ where: { id: { in: invoiceIds } } })
-        }
-        if (patientIds.length) await tx.labLedgerAccount.deleteMany({ where: { patientId: { in: patientIds } } })
-        if (consultationIds.length) await tx.consultationAddendum.deleteMany({ where: { consultationId: { in: consultationIds } } })
-        if (consultationIds.length) await tx.consultation.deleteMany({ where: { id: { in: consultationIds } } })
-        if (admissionIds.length) {
-          await tx.patientVitals.deleteMany({ where: { admissionId: { in: admissionIds } } })
-          await tx.wardRound.deleteMany({ where: { admissionId: { in: admissionIds } } })
-          await tx.nursingTask.deleteMany({ where: { admissionId: { in: admissionIds } } })
-          await tx.bedTransfer.deleteMany({ where: { admissionId: { in: admissionIds } } })
-          await tx.admission.deleteMany({ where: { id: { in: admissionIds } } })
-          await tx.bed.updateMany({ where: { id: { in: admissions.map((item) => item.bedId) } }, data: { status: "AVAILABLE" } })
-        }
-        if (appointmentIds.length) await tx.appointment.deleteMany({ where: { id: { in: appointmentIds } } })
-        if (patientIds.length) await tx.patient.deleteMany({ where: { id: { in: patientIds } } })
+      if (allEntityIds.length) {
+        await tx.notification.deleteMany({ where: { relatedEntityId: { in: allEntityIds } } })
+        await tx.auditLog.deleteMany({ where: { entityId: { in: allEntityIds } } })
+      }
+      if (surgeryIds.length) await tx.surgery.deleteMany({ where: { id: { in: surgeryIds } } })
+      if (prescriptionIds.length) await tx.prescriptionShare.deleteMany({ where: { prescriptionId: { in: prescriptionIds } } })
+      if (prescriptionIds.length) await tx.prescription.deleteMany({ where: { id: { in: prescriptionIds } } })
+      if (admissionIds.length) await tx.patientLedgerEntry.deleteMany({ where: { admissionId: { in: admissionIds } } })
+      if (labOrderIds.length) {
+        await tx.$executeRaw`ALTER TABLE "lab_order_events" DISABLE TRIGGER "lab_order_events_immutable"`
+        await tx.labOrderEvent.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+        await tx.$executeRaw`ALTER TABLE "lab_order_events" ENABLE TRIGGER "lab_order_events_immutable"`
+        await tx.labSampleRejection.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+        await tx.labInventoryConsumption.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+        await tx.labLedgerEntry.deleteMany({
+          where: { OR: [{ labOrderId: { in: labOrderIds } }, { invoiceId: { in: invoiceIds } }] },
+        })
+        await tx.labResultParameter.deleteMany({ where: { result: { labOrderId: { in: labOrderIds } } } })
+        await tx.labResult.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+        await tx.labReportAttachment.deleteMany({ where: { labOrderId: { in: labOrderIds } } })
+        await tx.labOrder.deleteMany({ where: { id: { in: labOrderIds } } })
+      }
+      if (ultrasoundOrderIds.length) await tx.ultrasoundOrder.deleteMany({ where: { id: { in: ultrasoundOrderIds } } })
+      if (invoiceIds.length) {
+        await tx.payment.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
+        await tx.invoiceItem.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
+        await tx.discountAudit.deleteMany({ where: { invoiceId: { in: invoiceIds } } })
+        await tx.invoice.deleteMany({ where: { id: { in: invoiceIds } } })
+      }
+      if (patientIds.length) await tx.labLedgerAccount.deleteMany({ where: { patientId: { in: patientIds } } })
+      if (consultationIds.length) await tx.consultationAddendum.deleteMany({ where: { consultationId: { in: consultationIds } } })
+      if (consultationIds.length) await tx.consultation.deleteMany({ where: { id: { in: consultationIds } } })
+      if (admissionIds.length) {
+        await tx.patientVitals.deleteMany({ where: { admissionId: { in: admissionIds } } })
+        await tx.wardRound.deleteMany({ where: { admissionId: { in: admissionIds } } })
+        await tx.nursingTask.deleteMany({ where: { admissionId: { in: admissionIds } } })
+        await tx.bedTransfer.deleteMany({ where: { admissionId: { in: admissionIds } } })
+        await tx.admission.deleteMany({ where: { id: { in: admissionIds } } })
+        await tx.bed.updateMany({ where: { id: { in: admissions.map((item) => item.bedId) } }, data: { status: "AVAILABLE" } })
+      }
+      if (appointmentIds.length) await tx.appointment.deleteMany({ where: { id: { in: appointmentIds } } })
+      if (patientIds.length) await tx.patient.deleteMany({ where: { id: { in: patientIds } } })
       }, { maxWait: 10_000, timeout: 60_000 })
     } catch (error) {
       cleanupError = error

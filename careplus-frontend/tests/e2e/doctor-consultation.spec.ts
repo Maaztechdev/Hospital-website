@@ -110,7 +110,7 @@ test("doctor can save all vitals, confirm completion, and print a consultation",
   expect(prescriptionsResponse.ok()).toBeTruthy()
   const createdPrescription = ((await prescriptionsResponse.json()).data as Array<{ consultationId: string; items: Array<{ medicineName: string; medicineId: string; isCatalogItem: boolean; doseAmount: number; doseUnit: string; frequencyCode: string; durationValue: number; durationUnit: string }> }>).find((item) => item.consultationId === consultationId)
   expect(createdPrescription).toBeTruthy()
-  expect(createdPrescription!.items[0]).toMatchObject({ medicineId: panadol!.id, isCatalogItem: true, doseAmount: 1, doseUnit: "tablet", frequencyCode: "OD", durationValue: 3, durationUnit: "days" })
+  expect(createdPrescription.items[0]).toMatchObject({ medicineId: panadol!.id, isCatalogItem: true, doseAmount: 1, doseUnit: "tablet", frequencyCode: "OD", durationValue: 3, durationUnit: "days" })
   page.once("dialog", async (dialog) => {
     expect(dialog.message()).toContain("Complete this consultation?")
     await dialog.accept()

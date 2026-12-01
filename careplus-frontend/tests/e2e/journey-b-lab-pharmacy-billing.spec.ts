@@ -12,7 +12,6 @@ const credentials = {
 interface AuthTokens {
   accessToken: string
   refreshToken: string
-  user: { id: string; email: string; role: string; name: string }
 }
 
 async function apiLogin(request: APIRequestContext, creds: { email: string; password: string }): Promise<AuthTokens> {

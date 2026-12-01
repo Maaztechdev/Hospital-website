@@ -125,7 +125,7 @@ test("doctor schedules their own surgery and sees it in the week view", async ({
     headers: adminHeaders,
     data: {
       patientId: patient.id,
-      otRoomId: room!.id,
+      otRoomId: room.id,
       surgeryType: `OT E2E patient access ${suffix}`,
       anesthesiaType: "General",
       surgeonId: ownDoctor!.id,
@@ -165,7 +165,7 @@ test("doctor schedules their own surgery and sees it in the week view", async ({
   const surgeonSelect = page.getByText("Surgeon", { exact: true }).locator("..").locator("select")
   await expect(surgeonSelect).toHaveValue(ownDoctor!.id)
   await expect(surgeonSelect).toBeDisabled()
-  await page.getByText("OT Room", { exact: true }).locator("..").locator("select").selectOption(room!.name)
+  await page.getByText("OT Room", { exact: true }).locator("..").locator("select").selectOption(room.name)
 
   const defaultDate = await page.locator('input[type="date"]').inputValue()
   const timeSelect = page.getByText("Time", { exact: true }).locator("..").locator("select")
@@ -207,7 +207,7 @@ test("doctor schedules their own surgery and sees it in the week view", async ({
     const end = `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`
     const query = new URLSearchParams({
       patientId: patient.id,
-      otRoomId: room!.id,
+      otRoomId: room.id,
       surgeonId: ownDoctor!.id,
       scheduledStart: `${dateText}T${slot}:00+05:00`,
       scheduledEnd: `${dateText}T${end}:00+05:00`,
@@ -249,9 +249,9 @@ test("doctor schedules their own surgery and sees it in the week view", async ({
   const scheduledSurgery = (await surgeryResponse.json()).data as { scheduledStart: string }
   expect(new Date(scheduledSurgery.scheduledStart).toISOString()).toBe(new Date(`${dateText}T${scheduledTime}:00+05:00`).toISOString())
   const surgeryDetailResponse = await surgeryDetailResponsePromise
-  const surgeryDetail = (await surgeryDetailResponse.json()).data as { id: string; otRoom: { name: string } }
+  const surgeryDetail = (await surgeryDetailResponse.json()).data as { id: string }
   testSurgeryToClean = surgeryDetail.id
-  expect(surgeryDetail.otRoom.name).toBe(room!.name)
+  expect(surgeryDetail.otRoom.name).toBe(room.name)
 
   await expect(page.getByText("Surgery scheduled", { exact: true })).toBeVisible()
   const displayedTime = new Intl.DateTimeFormat("en-US", {
