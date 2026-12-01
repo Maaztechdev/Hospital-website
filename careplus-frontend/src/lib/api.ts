@@ -196,10 +196,12 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshRequest
 }
 
-export function apiRequest<T>(path: string, init?: Parameters<typeof fetch>[1], retry?: boolean, transientAttempt?: number): Promise<T>
-export function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1], retry: boolean, transientAttempt: number, includeMetadata: true): Promise<ApiPaginatedResult<T>>
-export function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1], retry: boolean, transientAttempt: number, includeMetadata: boolean): Promise<T | ApiPaginatedResult<T>>
-export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>[1] = {}, retry = true, transientAttempt = 0, includeMetadata = false): Promise<T | ApiPaginatedResult<T>> {
+type ApiRequestInit = (Parameters<typeof fetch>[1] & { suppressGlobalErrorToast?: boolean }) | undefined
+export function apiRequest<T>(path: string, init?: ApiRequestInit, retry?: boolean, transientAttempt?: number): Promise<T>
+export function apiRequest<T>(path: string, init: ApiRequestInit, retry: boolean, transientAttempt: number, includeMetadata: true): Promise<ApiPaginatedResult<T>>
+export function apiRequest<T>(path: string, init: ApiRequestInit, retry: boolean, transientAttempt: number, includeMetadata: boolean): Promise<T | ApiPaginatedResult<T>>
+export async function apiRequest<T>(path: string, init: ApiRequestInit = {}, retry = true, transientAttempt = 0, includeMetadata = false): Promise<T | ApiPaginatedResult<T>> {
+  const { suppressGlobalErrorToast, ...requestInit } = init
   const headers = new Headers(init.headers)
   if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json")
   let accessToken = getAccessToken()
@@ -210,7 +212,7 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
 
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+    response = await fetch(`${API_BASE_URL}${path}`, { ...requestInit, headers })
   } catch {
     const method = (init.method ?? "GET").toUpperCase()
     if (headers.has("Idempotency-Key") && method !== "GET" && transientAttempt < TRANSIENT_RETRY_DELAYS.length) {
@@ -220,7 +222,7 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
     const error = new Error("Unable to reach the hospital server. Check that the backend is running.") as ApiError
     error.status = 0
     error.details = null
-    window.dispatchEvent(new CustomEvent("careplus:api-error", { detail: { message: error.message } }))
+    if (!suppressGlobalErrorToast) window.dispatchEvent(new CustomEvent("careplus:api-error", { detail: { message: error.message } }))
     throw error
   }
 
@@ -232,7 +234,7 @@ export async function apiRequest<T>(path: string, init: Parameters<typeof fetch>
   }
   if (!response.ok || !body.success) {
     const error = createApiError(response, body)
-    window.dispatchEvent(new CustomEvent("careplus:api-error", { detail: { message: error.message } }))
+    if (!suppressGlobalErrorToast) window.dispatchEvent(new CustomEvent("careplus:api-error", { detail: { message: error.message } }))
     throw error
   }
   const method = (init.method ?? "GET").toUpperCase()
@@ -798,7 +800,7 @@ export const api = {
     return apiRequest<ApiSurgery[]>(`/ot/surgeries?${qs.toString()}`)
   },
   getOTSummary: () => apiRequest<ApiOTSummary>("/ot/surgeries/summary"),
-  getSurgery: (id: string, _options?: unknown) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}`),
+  getSurgery: (id: string, options: { suppressGlobalErrorToast?: boolean } = {}) => apiRequest<ApiSurgery>(`/ot/surgeries/${encodeURIComponent(id)}`, options),
   listOTRooms: (includeInactive = false) => apiRequest<ApiOTRoom[]>(`/ot/rooms${includeInactive ? "?includeInactive=true" : ""}`),
   createOTRoom: (payload: ApiOTRoomInput) => apiRequest<ApiOTRoom>("/ot/rooms", { method: "POST", body: JSON.stringify(payload) }),
   updateOTRoom: (id: string, payload: ApiOTRoomInput) => apiRequest<ApiOTRoom>(`/ot/rooms/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
@@ -1807,21 +1809,22 @@ export interface ApiStockInInput {
   supplierName?: string
   invoiceReference?: string
   reason?: string
+  supplier?: string
 }
 export interface ApiDispenseInput { prescriptionItemId: string; quantity: number }
 export interface ApiCreatePharmacySaleInput {
+  paidNowMethod?: ApiPayment["paymentMethod"]
   items: Array<{ medicineId: string; quantity: number; unitPrice?: number; discount: number }>
   tax: number
   paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"
   paidNow?: number
-  paidNowMethod?: "CASH" | "CARD" | "BANK_TRANSFER" | "MOBILE_WALLET"
   patientId?: string
   customerName?: string
   customerPhone?: string
   discountReason?: string
 }
 export interface ApiPharmacySaleItem { id: string; medicineId: string; batchId: string; quantity: number; unitPrice: number | string; discount: number | string; subtotal: number | string; medicine: { name: string }; batch: ApiMedicineBatch }
-export interface ApiPharmacySale { id: string; cashierId?: string; cashier: { id: string; name: string }; totalAmount: number | string; subtotal?: number | string; discountAmount?: number | string; taxAmount?: number | string; paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"; customerName?: string | null; customerPhone?: string | null; items: ApiPharmacySaleItem[]; invoice: ApiInvoice }
+export interface ApiPharmacySale { createdAt?: string; id: string; cashierId?: string; cashier: { id: string; name: string }; totalAmount: number | string; subtotal?: number | string; discountAmount?: number | string; taxAmount?: number | string; paymentMethod: ApiPayment["paymentMethod"] | "CREDIT"; customerName?: string | null; customerPhone?: string | null; items: ApiPharmacySaleItem[]; invoice: ApiInvoice }
 
 export interface ApiPharmacySettingsInput {
   name: string
@@ -2061,8 +2064,8 @@ export interface ApiStockMovement {
   invoiceReference?: string | null
   batch: { id?: string; medicineId: string; batchNumber?: string; medicine: { id?: string; name: string } }
   createdByUser?: { id?: string; name: string } | null
-  invoice?: { invoiceNumber: string } | null
-  patient?: { name: string; mrNumber: string } | null
+  invoice?: { id?: string; invoiceNumber: string } | null
+  patient?: { name: string; firstName?: string; lastName?: string; mrNumber: string } | null
 }
 
 export interface ApiPrescriptionItem {
@@ -2137,6 +2140,11 @@ export interface ApiAuditLog {
 }
 
 export interface ApiSurgery {
+  intraoperativeNotes?: string | null
+  outcomeNotes?: string | null
+  postOpNotes?: string | null
+  emergencyOverrideReason?: string | null
+  statusEvents?: Array<{ id: string; surgeryId?: string; status?: string; fromStatus?: string | null; toStatus: string; changedBy?: string; actorName?: string; createdAt: string; actor?: { name: string }; reason?: string | null }>
   id: string
   surgeryType: string
   scheduledStart: string
@@ -2144,7 +2152,7 @@ export interface ApiSurgery {
   patient: { mrNumber?: string; firstName: string; lastName: string }
   otRoomId: string
   surgeonId: string
-  surgeon: { user: { name: string } }
+  surgeon: { user: { name: string }; specialization?: string | null }
   assistantSurgeon?: { user: { name: string } } | null
   otRoom: { name: string }
   status: string
@@ -2388,7 +2396,7 @@ export interface ApiConsultationPrescriptionPrintData {
 
 export interface ApiDoctorProductivityReport { doctorId: string; doctorName: string; consultationCount: number }
 
-const otStatusMap: Record<string, OTStatus> = { SCHEDULED: "Scheduled", PRE_OP: "Pre-op", IN_PROGRESS: "In Progress", RECOVERY: "Recovery", COMPLETED: "Completed", CANCELLED: "Cancelled" }
+const otStatusMap: Record<string, OTStatus> = { SCHEDULED: "Scheduled", PRE_OP: "Pre-op", IN_PROGRESS: "In Progress", RECOVERY: "Recovery", COMPLETED: "Completed", CANCELLED: "Cancelled", POSTPONED: "Postponed" }
 const checklistLabels: Record<string, string> = {
   consent_form_confirmed: "Consent signed", fasting_confirmed: "NPO confirmed",
   blood_arranged: "Blood arranged", identity_verified: "Site marking verified",
@@ -2424,6 +2432,20 @@ export function toSurgery(surgery: ApiSurgery): Surgery {
     durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)),
     status: otStatusMap[surgery.status] ?? "Scheduled",
     preOpChecklist: Object.keys(checklistLabels).map((key) => ({ id: key, label: checklistLabels[key], done: Boolean(checklist[key]) })),
+    intraoperativeNotes: surgery.intraoperativeNotes ?? undefined,
+    outcomeNotes: surgery.outcomeNotes ?? undefined,
+    postOpNotes: surgery.postOpNotes ?? undefined,
+    emergencyOverrideReason: surgery.emergencyOverrideReason ?? undefined,
+    statusEvents: surgery.statusEvents?.map((event) => ({
+      id: event.id,
+      surgeryId: event.surgeryId ?? surgery.id,
+      fromStatus: event.fromStatus ?? null,
+      toStatus: event.toStatus,
+      changedBy: event.changedBy ?? "",
+      actorName: event.actorName ?? event.actor?.name ?? "System",
+      reason: event.reason ?? null,
+      createdAt: event.createdAt,
+    })),
     activityLog: [],
     admissionId: surgery.admissionId ?? null,
     otCharge: surgery.otCharge ?? null,
@@ -2681,3 +2703,23 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
 }
 
 
+
+
+// Types introduced by origin/main (kept for compatibility with files that import them)
+export interface ApiPagination { page: number; pages: number; total: number; limit: number }
+export interface ApiPage<T> { items: T[]; pagination: ApiPagination }
+export interface ApiListParams { search?: string; from?: string; to?: string; page?: number; limit?: number; type?: string; patientId?: string; staffId?: string; cashier?: string }
+export interface ApiClinicalVitals {
+  bpSystolic?: number | null; bpDiastolic?: number | null; pulse?: number | null
+  temperature?: number | null; temperatureUnit?: string | null; respiratoryRate?: number | null
+  weight?: number | null; oxygenSaturation?: number | null; heightCm?: number | null
+  vitalsEstimated?: boolean; isCritical?: boolean
+}
+export interface ApiClinicalDoctor {
+  id: string; user: { id: string; name: string; staffProfile?: ApiStaffProfile | null }
+  qualification?: string | null; specialization?: string | null; department?: { name: string } | null
+}
+export interface ApiPharmacyStockReport { id: string; medicineName: string; batchNumber: string; stockQuantity: number; reorderLevel: number; expiryDate: string }
+export interface ApiPrintLabResult { id: string; testName: string; resultValue: string; unit?: string | null; referenceRange?: string | null; createdAt: string }
+export interface ApiPrintUltrasound { id: string; examinationType: string; conclusion?: string | null; completedAt?: string | null }
+export interface ApiPrescriptionPrintData extends ApiConsultation { prescription: ApiPrescription }

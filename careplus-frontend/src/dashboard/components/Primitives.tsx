@@ -14,7 +14,7 @@ export function EmptyState({
 }: {
   icon?: LucideIcon
   title?: string
-  description?: string
+  description?: React.ReactNode
   action?: React.ReactNode
 }) {
   return (
@@ -138,7 +138,7 @@ export function Modal({
   open: boolean
   onClose: () => void
   title: string
-  description?: string
+  description?: React.ReactNode
   children: React.ReactNode
   footer?: React.ReactNode
   className?: string
@@ -284,7 +284,7 @@ export function ConfirmDialog({
 
   if (!open) return null
 
-  const disabled = requireReason && reason.trim().length === 0
+  const disabled = confirmDisabled || (requireReason && reason.trim().length === 0)
 
   return (
     <Modal open={open} onClose={onClose} title={title} size="sm">
@@ -314,7 +314,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "emergency" : "primary"}
             size="sm"
-            disabled={disabled || confirmDisabled}
+            disabled={disabled}
             onClick={() => onConfirm(requireReason ? reason.trim() : undefined)}
           >
             {confirmLabel}

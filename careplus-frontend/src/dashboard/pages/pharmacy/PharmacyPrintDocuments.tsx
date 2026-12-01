@@ -2,21 +2,9 @@ import * as React from "react"
 import { apiAssetUrl, useHospitalProfile } from "@/lib/hospitalProfile"
 import { formatCurrency, formatDate, formatDateTime } from "@/dashboard/lib/format"
 import type { ApiPharmacySale, ApiPharmacySettings, ApiPrescription } from "@/lib/api"
+import { describeFrequency } from "@/lib/prescriptionFrequency"
 
 export type PrintLayout = "a4" | "receipt"
-
-function describeFrequency(code: string): string {
-  switch (code.toUpperCase()) {
-    case "OD": return "Once daily"
-    case "BD": return "Twice daily"
-    case "TDS": return "Three times daily"
-    case "QID": return "Four times daily"
-    case "SOS": return "As needed"
-    case "PRN": return "When required"
-    case "STAT": return "Immediately"
-    default: return code
-  }
-}
 
 function PrintHeader({ title }: { title: string }) {
   const profile = useHospitalProfile()
