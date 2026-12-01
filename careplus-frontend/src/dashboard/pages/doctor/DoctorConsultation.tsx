@@ -17,8 +17,8 @@ import { cn } from "@/lib/utils"
 import { api, apiAssetUrl, getAccessToken, toPatient, toAppointment, type ApiConsultation, type ApiError, type ApiLabTest, type ApiMedicine, type ApiPatientClinicalSummary, type ApiPrescription, type ApiUltrasoundTemplate } from "@/lib/api"
 import { useHospitalProfile } from "@/lib/hospitalProfile"
 import QRCode from "qrcode"
-import { getTemperatureRange, getCriticalVitals, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "../../../../../careplus-backend/src/common/validation/vitals"
-import { describeFrequency, getMedicationAllergyMatches, hasDuplicateMedicine, normalizeMedicineName, DOSE_UNITS, DURATION_UNITS, FREQUENCY_OPTIONS, ROUTE_OPTIONS } from "../../../../../careplus-backend/src/common/validation/prescription"
+import { getTemperatureRange, getCriticalVitals, VITAL_RANGES, VITAL_WARNINGS, type TemperatureUnit } from "@/lib/validation/vitals"
+import { describeFrequency, getMedicationAllergyMatches, hasDuplicateMedicine, normalizeMedicineName, DOSE_UNITS, DURATION_UNITS, FREQUENCY_OPTIONS, ROUTE_OPTIONS } from "@/lib/validation/prescription"
 
 const EMPTY_VITALS: VitalSigns = {
   bp: "",
